@@ -1,0 +1,244 @@
+#!/usr/bin/env node
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { Command } from "commander";
+
+import { addClaim, linkClaim, loadClaims, parseClaimStatus, traceClaims, verifyClaim } from "./claims.js";
+import { PaperflowError } from "./errors.js";
+import { intakePackage } from "./intake.js";
+import { collectStatus } from "./status.js";
+import { loadConfig, requireWorkspaceRoot, resolveRole } from "./workspace.js";
+
+interface RootOption {
+  readonly root?: string;
+}
+
+async function workspaceRoot(options: RootOption): Promise<string> {
+  return requireWorkspaceRoot(options.root ?? process.cwd());
+}
+
+function buildProgram(): Command {
+  const program = new Command();
+  program
+    .name("paperflow")
+    .description(
+      "Integrity toolkit for Paperflow research workspaces (Assay archetype: paperflow). " +
+        "Structure lifecycle belongs to the assay CLI; this tool guards intake quarantine, " +
+        "the claims ledger, and path roles.",
+    )
+    .version("0.1.0");
+
+  program
+    .command("intake")
+    .description("Quarantine an AI-generated package (zip or directory) under inbox/ai-packages")
+    .argument("<source>", "path to a .zip archive or a directory")
+    .option("--label <label>", "short label for the intake directory")
+    .option("--root <dir>", "workspace root (default: discovered from cwd)")
+    .action(async (source: string, options: { label?: string } & RootOption) => {
+      const root = await workspaceRoot(options);
+      const result = await intakePackage({
+        root,
+        source,
+        ...(options.label !== undefined ? { label: options.label } : {}),
+      });
+      const flagged = result.manifest.files.filter(
+        (file) => file.binary_policy === "review-binary" || file.executable,
+      );
+      console.log(`quarantined: ${result.intakeDir}`);
+      console.log(`files: ${result.manifest.file_count} (${flagged.length} need review)`);
+      console.log(`next: fill ${result.intakeDir}/claims_to_verify.md, verify, then promote.`);
+    });
+
+  const claim = program.command("claim").description("Manage the claims ledger (evidence/claims.jsonl)");
+
+  claim
+    .command("add")
+    .description("Record a claim, optionally linked to sources and artifacts")
+    .argument("<text>", "the claim statement")
+    .option("--source <ref...>", "supporting source paths or citekeys")
+    .option("--artifact <ref...>", "supporting artifact paths (figures, tables, results)")
+    .option("--note <note>", "free-form note")
+    .option("--status <status>", "unverified | verified | rejected", "unverified")
+    .option("--root <dir>", "workspace root")
+    .action(
+      async (
+        text: string,
+        options: {
+          source?: string[];
+          artifact?: string[];
+          note?: string;
+          status: string;
+        } & RootOption,
+      ) => {
+        const root = await workspaceRoot(options);
+        const record = await addClaim(root, {
+          claim: text,
+          ...(options.source !== undefined ? { sources: options.source } : {}),
+          ...(options.artifact !== undefined ? { artifacts: options.artifact } : {}),
+          ...(options.note !== undefined ? { note: options.note } : {}),
+          status: parseClaimStatus(options.status),
+        });
+        console.log(`${record.id} [${record.status}] ${record.claim}`);
+      },
+    );
+
+  claim
+    .command("link")
+    .description("Attach sources or artifacts to an existing claim")
+    .argument("<id>", "claim id, e.g. CLM-0001")
+    .option("--source <ref...>", "source paths or citekeys")
+    .option("--artifact <ref...>", "artifact paths")
+    .option("--root <dir>", "workspace root")
+    .action(
+      async (id: string, options: { source?: string[]; artifact?: string[] } & RootOption) => {
+        const root = await workspaceRoot(options);
+        const record = await linkClaim(root, id, {
+          ...(options.source !== undefined ? { sources: options.source } : {}),
+          ...(options.artifact !== undefined ? { artifacts: options.artifact } : {}),
+        });
+        console.log(
+          `${record.id} sources=[${record.sources.join(", ")}] artifacts=[${record.artifacts.join(", ")}]`,
+        );
+      },
+    );
+
+  claim
+    .command("verify")
+    .description("Mark a claim verified (requires at least one link) or rejected")
+    .argument("<id>", "claim id")
+    .option("--status <status>", "verified | rejected", "verified")
+    .option("--note <note>", "verification note")
+    .option("--root <dir>", "workspace root")
+    .action(async (id: string, options: { status: string; note?: string } & RootOption) => {
+      const root = await workspaceRoot(options);
+      const record = await verifyClaim(root, id, {
+        status: parseClaimStatus(options.status),
+        ...(options.note !== undefined ? { note: options.note } : {}),
+      });
+      console.log(`${record.id} [${record.status}] ${record.claim}`);
+    });
+
+  claim
+    .command("list")
+    .description("List claims")
+    .option("--status <status>", "filter: unverified | verified | rejected")
+    .option("--json", "output JSON")
+    .option("--root <dir>", "workspace root")
+    .action(async (options: { status?: string; json?: boolean } & RootOption) => {
+      const root = await workspaceRoot(options);
+      let claims = await loadClaims(root);
+      if (options.status) {
+        const status = parseClaimStatus(options.status);
+        claims = claims.filter((record) => record.status === status);
+      }
+      if (options.json) {
+        console.log(JSON.stringify(claims, null, 2));
+        return;
+      }
+      if (claims.length === 0) {
+        console.log("no claims recorded");
+        return;
+      }
+      for (const record of claims) {
+        console.log(`${record.id} [${record.status}] ${record.claim}`);
+        if (record.sources.length > 0) console.log(`  sources: ${record.sources.join(", ")}`);
+        if (record.artifacts.length > 0) console.log(`  artifacts: ${record.artifacts.join(", ")}`);
+      }
+    });
+
+  claim
+    .command("trace")
+    .description("Find claims touching a source, artifact, or claim id")
+    .argument("<reference>", "path fragment or claim id")
+    .option("--root <dir>", "workspace root")
+    .action(async (reference: string, options: RootOption) => {
+      const root = await workspaceRoot(options);
+      const claims = await traceClaims(root, reference);
+      if (claims.length === 0) {
+        console.log(`no claims trace to: ${reference}`);
+        return;
+      }
+      for (const record of claims) {
+        console.log(`${record.id} [${record.status}] ${record.claim}`);
+        console.log(`  sources: ${record.sources.join(", ") || "-"}`);
+        console.log(`  artifacts: ${record.artifacts.join(", ") || "-"}`);
+      }
+    });
+
+  const paths = program.command("paths").description("Resolve semantic path roles from paperflow.yaml");
+
+  paths
+    .command("list")
+    .description("List all path roles")
+    .option("--root <dir>", "workspace root")
+    .action(async (options: RootOption) => {
+      const root = await workspaceRoot(options);
+      const config = await loadConfig(root);
+      for (const [role, value] of Object.entries(config.roles).sort()) {
+        console.log(`${role} -> ${value}`);
+      }
+    });
+
+  paths
+    .command("resolve")
+    .description("Print the absolute path for a role")
+    .argument("<role>", "role name, e.g. bibliography")
+    .option("--root <dir>", "workspace root")
+    .action(async (role: string, options: RootOption) => {
+      const root = await workspaceRoot(options);
+      console.log(await resolveRole(root, role));
+    });
+
+  program
+    .command("status")
+    .description("Report intake/claims health for this workspace")
+    .option("--json", "output JSON")
+    .option("--root <dir>", "workspace root")
+    .action(async (options: { json?: boolean } & RootOption) => {
+      const root = await workspaceRoot(options);
+      const status = await collectStatus(root);
+      if (options.json) {
+        console.log(JSON.stringify(status, null, 2));
+        return;
+      }
+      console.log(`workspace: ${root}`);
+      console.log(
+        `quarantined packages: ${status.quarantinedPackages.length}${
+          status.quarantinedPackages.length > 0 ? ` (${status.quarantinedPackages.join(", ")})` : ""
+        }`,
+      );
+      console.log(
+        `claims: ${status.claims.total} total, ${status.claims.unverified} unverified, ` +
+          `${status.claims.verified} verified, ${status.claims.rejected} rejected`,
+      );
+    });
+
+  return program;
+}
+
+export async function main(argv: readonly string[]): Promise<number> {
+  const program = buildProgram();
+  try {
+    await program.parseAsync([...argv]);
+    return 0;
+  } catch (error) {
+    if (error instanceof PaperflowError) {
+      console.error(`paperflow: ${error.message}`);
+      return 1;
+    }
+    throw error;
+  }
+}
+
+const invokedDirectly = (() => {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  return path.resolve(entry) === path.resolve(fileURLToPath(import.meta.url));
+})();
+
+if (invokedDirectly) {
+  main(process.argv).then((code) => {
+    process.exitCode = code;
+  });
+}

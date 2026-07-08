@@ -1,0 +1,67 @@
+# Paperflow archetype: a paper-direction research compendium on top of Assay.
+#
+# The archetype provides structure and conventions only. Behavior lives in
+# skills: the paperflow toolkit guards the intake and evidence invariants,
+# writing/figure/bibliography skills plug in through the path roles declared
+# in paperflow.yaml at the workspace root.
+
+extends: base
+mode: absorption
+modules:
+  - adr
+  - iteration
+
+dirs:
+  - inbox/ai-packages
+  - inbox/triage
+  - sources
+  - evidence
+  - notes
+  - data/raw
+  - data/processed
+  - code
+  - figures
+  - manuscript
+  - iterations/templates
+
+dirs_learning: []
+dirs_absorption: []
+
+templates:
+  - path: "README.md"
+    templateId: "paperflow.root.readme"
+    file: "paperflow/root-readme.md"
+  - path: "paperflow.yaml"
+    templateId: "paperflow.config"
+    file: "paperflow/paperflow-config.yaml"
+  - path: "inbox/README.md"
+    templateId: "paperflow.inbox.readme"
+    file: "paperflow/inbox-readme.md"
+  - path: "inbox/ai-packages/README.md"
+    templateId: "paperflow.inbox.ai_packages.readme"
+    file: "paperflow/inbox-ai-packages-readme.md"
+  - path: "sources/README.md"
+    templateId: "paperflow.sources.readme"
+    file: "paperflow/sources-readme.md"
+  - path: "evidence/README.md"
+    templateId: "paperflow.evidence.readme"
+    file: "paperflow/evidence-readme.md"
+  - path: "notes/README.md"
+    templateId: "paperflow.notes.readme"
+    file: "paperflow/notes-readme.md"
+  - path: "data/README.md"
+    templateId: "paperflow.data.readme"
+    file: "paperflow/data-readme.md"
+  - path: "code/README.md"
+    templateId: "paperflow.code.readme"
+    file: "paperflow/code-readme.md"
+  - path: "figures/README.md"
+    templateId: "paperflow.figures.readme"
+    file: "paperflow/figures-readme.md"
+  - path: "manuscript/README.md"
+    templateId: "paperflow.manuscript.readme"
+    file: "paperflow/manuscript-readme.md"
+  - path: "iterations/README.md"
+    templateId: "iterations.readme"
+  - path: "iterations/templates/iteration-plan.md"
+    templateId: "iterations.template.plan"

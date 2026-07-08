@@ -1,0 +1,46 @@
+import { mkdir, rm } from "node:fs/promises";
+import path from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { PaperflowError } from "../src/errors.js";
+import { findWorkspaceRoot, loadConfig, resolveRole } from "../src/workspace.js";
+import { createWorkspace } from "./helpers.js";
+
+const roots: string[] = [];
+
+async function workspace(): Promise<string> {
+  const root = await createWorkspace();
+  roots.push(root);
+  return root;
+}
+
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+describe("workspace discovery and roles", () => {
+  it("finds the workspace root from a nested directory", async () => {
+    const root = await workspace();
+    const nested = path.join(root, "notes", "deep");
+    await mkdir(nested, { recursive: true });
+
+    expect(await findWorkspaceRoot(nested)).toBe(root);
+  });
+
+  it("loads config with project name and roles", async () => {
+    const root = await workspace();
+    const config = await loadConfig(root);
+
+    expect(config.project).toBe("Test");
+    expect(config.roles.bibliography).toBe("sources/references.bib");
+  });
+
+  it("resolves roles to absolute paths and rejects unknown roles", async () => {
+    const root = await workspace();
+
+    expect(await resolveRole(root, "manuscript")).toBe(path.resolve(root, "manuscript"));
+    await expect(resolveRole(root, "nonexistent")).rejects.toThrow(PaperflowError);
+    await expect(resolveRole(root, "nonexistent")).rejects.toThrow(/Known roles/);
+  });
+});
