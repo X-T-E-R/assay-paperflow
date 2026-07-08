@@ -11,9 +11,14 @@ roles:
   bibliography: sources/references.bib
   evidence: evidence
   claims_ledger: evidence/claims.jsonl
+  audit: evidence/audit
   notes: notes
+  idea_brief: notes/idea-brief.md
+  experiment_plan: notes/experiment-plan.md
   data_raw: data/raw
   data_processed: data/processed
   code: code
   figures: figures
   manuscript: manuscript
+  review: review
+  run_manifest: run-manifest.md

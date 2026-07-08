@@ -45,22 +45,25 @@ This creates the Assay base plus `inbox/`, `sources/`, `evidence/`, `notes/`, `d
 These are guards, not a workflow. Apply whichever one the current action touches; there is no required order and no mandatory health ritual.
 
 1. **Raw inputs stay raw.** Never edit `data/raw/` in place; derived work goes to `data/processed/` with the deriving script in `code/`.
-2. **AI output is quarantined until verified.** Any AI-generated package (zip or directory) enters through `paperflow intake <source> --label <label>`. Never unpack AI output directly into `sources/`, `data/`, `code/`, `figures/`, or `manuscript/`. After intake, fill `claims_to_verify.md` in the quarantine directory, verify claims, and only then move accepted material to formal locations. Review files flagged `review-binary` or `executable: true` in `MANIFEST.json` before use.
+2. **AI output is quarantined until verified.** Any AI-generated package (zip or directory) enters through `paperflow intake <source> --label <label>`. Never unpack AI output directly into `sources/`, `data/`, `code/`, `figures/`, or `manuscript/`. After intake, fill `claims_to_verify.md` in the quarantine directory, verify claims, and only then move accepted material to formal locations. Review files flagged `review-binary` or `executable: true` in `MANIFEST.json` before use. Boundary: artifacts produced by gate-governed skills inside the workspace's own workflow write directly to their path roles and skip quarantine; `intake` is for external AI packages arriving from outside that workflow.
 3. **Claims trace to evidence.** When a statement matters enough to reach the manuscript, record it: `paperflow claim add "<text>" --source <ref> --artifact <ref>`. Verification requires at least one link — the CLI enforces this. Use `paperflow claim trace <ref>` to answer "what supports this figure/statement".
-4. **Resolve paths through roles.** Read locations from `paperflow.yaml` (`paperflow paths resolve <role>`) instead of hard-coding. Known roles include `bibliography`, `claims_ledger`, `manuscript`, `figures`, `data_raw`, `sources`, `ai_packages`. Skills may add their own roles by editing `paperflow.yaml`.
+4. **Resolve paths through roles.** Read locations from `paperflow.yaml` (`paperflow paths resolve <role>`) instead of hard-coding. Known roles include `bibliography`, `claims_ledger`, `manuscript`, `figures`, `data_raw`, `sources`, `ai_packages`, plus lifecycle-artifact roles `idea_brief`, `experiment_plan`, `audit`, `review`, `run_manifest`. Skills may add their own roles by editing `paperflow.yaml`.
 
 ## Commands
 
 ```bash
 paperflow intake <zip-or-dir> [--label <label>]        # quarantine an AI package
-paperflow claim add "<text>" [--source <ref...>] [--artifact <ref...>] [--note <note>]
+paperflow claim add "<text>" [--source <ref...>] [--artifact <ref...>] [--note <note>] [--meta key=value...]
+paperflow claim import <file.jsonl>                    # bulk import; see --help for the input contract
 paperflow claim link <id> [--source <ref...>] [--artifact <ref...>]
 paperflow claim verify <id> [--status verified|rejected] [--note <note>]
-paperflow claim list [--status unverified|verified|rejected] [--json]
+paperflow claim list [--status unverified|verified|rejected] [--json] [--format table]
 paperflow claim trace <path-fragment-or-claim-id>
 paperflow paths list | paths resolve <role>
 paperflow status [--json]                              # quarantined packages + claims counts
 ```
+
+`--meta` stores extension fields verbatim on the JSONL record (e.g. `verdict=partial confidence=medium integrity=pass`); they survive `link`/`verify` round-trips. Evidence file paths always go through `--artifact`, not meta.
 
 All commands take `--root <dir>`; default root is discovered by walking up to the nearest `paperflow.yaml`.
 

@@ -16,12 +16,14 @@ dirs:
   - inbox/triage
   - sources
   - evidence
+  - evidence/audit
   - notes
   - data/raw
   - data/processed
   - code
   - figures
   - manuscript
+  - review
   - iterations/templates
 
 dirs_learning: []

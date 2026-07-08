@@ -79,14 +79,17 @@ Paperflow 取代了一个会铺 74 个目录、哈希跟踪约 94 个模板文�
 
 ```bash
 paperflow intake <zip-or-dir> [--label <label>]   # 检疫 AI 包
-paperflow claim add "<text>" [--source <ref...>] [--artifact <ref...>]
+paperflow claim add "<text>" [--source <ref...>] [--artifact <ref...>] [--meta key=value...]
+paperflow claim import <file.jsonl>               # 批量导入；ID 由账本分配
 paperflow claim link <id> [--source <ref...>] [--artifact <ref...>]
 paperflow claim verify <id> [--status verified|rejected] [--note <note>]
-paperflow claim list [--status <status>] [--json]
+paperflow claim list [--status <status>] [--json] [--format table]
 paperflow claim trace <路径片段或ID>
 paperflow paths list | resolve <role>
 paperflow status [--json]
 ```
+
+`--meta` 把扩展字段（如 `verdict=partial confidence=medium`）原样写进 JSONL 记录，`link`/`verify` 往返不丢失。`claim import` 接受 JSONL——每行一个对象，`claim` 必填；`status`/`sources`/`artifacts`/`notes` 映射到账本字段，其余键保留为扩展字段，来件 `id` 存为 `imported_id`，claim 文本重复的行会被跳过。
 
 所有命令支持 `--root <dir>`；默认从当前目录向上找最近的 `paperflow.yaml` 作为工作区根。
 

@@ -1,10 +1,20 @@
 #!/usr/bin/env node
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Command } from "commander";
 
-import { addClaim, linkClaim, loadClaims, parseClaimStatus, traceClaims, verifyClaim } from "./claims.js";
+import {
+  addClaim,
+  importClaims,
+  linkClaim,
+  loadClaims,
+  parseClaimStatus,
+  traceClaims,
+  verifyClaim,
+  type ClaimRecord,
+} from "./claims.js";
 import { PaperflowError } from "./errors.js";
 import { intakePackage } from "./intake.js";
 import { collectStatus } from "./status.js";
@@ -16,6 +26,43 @@ interface RootOption {
 
 async function workspaceRoot(options: RootOption): Promise<string> {
   return requireWorkspaceRoot(options.root ?? process.cwd());
+}
+
+/** Parse repeated `key=value` pairs into an extension-field object. */
+function parseMetaPairs(pairs: readonly string[]): Record<string, unknown> {
+  const meta: Record<string, unknown> = {};
+  for (const pair of pairs) {
+    const eq = pair.indexOf("=");
+    if (eq <= 0) {
+      throw new PaperflowError("INVALID_CLAIM", `--meta expects key=value, got '${pair}'`);
+    }
+    meta[pair.slice(0, eq).trim()] = pair.slice(eq + 1).trim();
+  }
+  return meta;
+}
+
+function truncate(value: string, width: number): string {
+  return value.length <= width ? value : `${value.slice(0, width - 1)}…`;
+}
+
+function renderClaimsTable(claims: readonly ClaimRecord[]): string {
+  const headers = ["id", "claim", "status", "verdict", "confidence", "evidence"];
+  const rows = claims.map((record) => [
+    record.id,
+    truncate(record.claim, 48),
+    record.status,
+    typeof record.verdict === "string" ? record.verdict : "-",
+    typeof record.confidence === "string" ? record.confidence : "-",
+    String(record.sources.length + record.artifacts.length),
+  ]);
+  const widths = headers.map((header, column) =>
+    Math.max(header.length, ...rows.map((row) => (row[column] ?? "").length)),
+  );
+  const line = (cells: readonly string[]): string =>
+    cells.map((cell, column) => cell.padEnd(widths[column] ?? 0)).join("  ");
+  return [line(headers), line(widths.map((width) => "-".repeat(width))), ...rows.map(line)].join(
+    "\n",
+  );
 }
 
 function buildProgram(): Command {
@@ -60,6 +107,10 @@ function buildProgram(): Command {
     .option("--artifact <ref...>", "supporting artifact paths (figures, tables, results)")
     .option("--note <note>", "free-form note")
     .option("--status <status>", "unverified | verified | rejected", "unverified")
+    .option(
+      "--meta <key=value...>",
+      "extension fields stored on the record (e.g. verdict=partial confidence=medium)",
+    )
     .option("--root <dir>", "workspace root")
     .action(
       async (
@@ -69,6 +120,7 @@ function buildProgram(): Command {
           artifact?: string[];
           note?: string;
           status: string;
+          meta?: string[];
         } & RootOption,
       ) => {
         const root = await workspaceRoot(options);
@@ -77,11 +129,42 @@ function buildProgram(): Command {
           ...(options.source !== undefined ? { sources: options.source } : {}),
           ...(options.artifact !== undefined ? { artifacts: options.artifact } : {}),
           ...(options.note !== undefined ? { note: options.note } : {}),
+          ...(options.meta !== undefined ? { meta: parseMetaPairs(options.meta) } : {}),
           status: parseClaimStatus(options.status),
         });
         console.log(`${record.id} [${record.status}] ${record.claim}`);
       },
     );
+
+  claim
+    .command("import")
+    .description(
+      "Bulk-import claims from a JSONL file: one JSON object per line with a required " +
+        "'claim' string; optional 'status', 'sources', 'artifacts', 'notes' map to ledger " +
+        "fields and any other key is kept as an extension field (verdict, confidence, ...). " +
+        "Ids are assigned by the ledger (an incoming 'id' is preserved as 'imported_id'); " +
+        "lines whose claim text matches an existing claim are skipped. Markdown tables are " +
+        "not parsed - convert them to JSONL first.",
+    )
+    .argument("<file>", "path to a JSONL file")
+    .option("--root <dir>", "workspace root")
+    .action(async (file: string, options: RootOption) => {
+      const root = await workspaceRoot(options);
+      let raw: string;
+      try {
+        raw = await readFile(path.resolve(file), "utf8");
+      } catch {
+        throw new PaperflowError("NOT_FOUND", `cannot read import file: ${file}`);
+      }
+      const result = await importClaims(root, raw);
+      for (const record of result.added) {
+        console.log(`${record.id} [${record.status}] ${record.claim}`);
+      }
+      for (const skip of result.skipped) {
+        console.log(`skipped line ${skip.line} (duplicate of ${skip.duplicateOf}): ${skip.claim}`);
+      }
+      console.log(`imported ${result.added.length}, skipped ${result.skipped.length} duplicates`);
+    });
 
   claim
     .command("link")
@@ -124,28 +207,36 @@ function buildProgram(): Command {
     .description("List claims")
     .option("--status <status>", "filter: unverified | verified | rejected")
     .option("--json", "output JSON")
+    .option("--format <format>", "output format: default | table")
     .option("--root <dir>", "workspace root")
-    .action(async (options: { status?: string; json?: boolean } & RootOption) => {
-      const root = await workspaceRoot(options);
-      let claims = await loadClaims(root);
-      if (options.status) {
-        const status = parseClaimStatus(options.status);
-        claims = claims.filter((record) => record.status === status);
-      }
-      if (options.json) {
-        console.log(JSON.stringify(claims, null, 2));
-        return;
-      }
-      if (claims.length === 0) {
-        console.log("no claims recorded");
-        return;
-      }
-      for (const record of claims) {
-        console.log(`${record.id} [${record.status}] ${record.claim}`);
-        if (record.sources.length > 0) console.log(`  sources: ${record.sources.join(", ")}`);
-        if (record.artifacts.length > 0) console.log(`  artifacts: ${record.artifacts.join(", ")}`);
-      }
-    });
+    .action(
+      async (options: { status?: string; json?: boolean; format?: string } & RootOption) => {
+        const root = await workspaceRoot(options);
+        let claims = await loadClaims(root);
+        if (options.status) {
+          const status = parseClaimStatus(options.status);
+          claims = claims.filter((record) => record.status === status);
+        }
+        if (options.json) {
+          console.log(JSON.stringify(claims, null, 2));
+          return;
+        }
+        if (claims.length === 0) {
+          console.log("no claims recorded");
+          return;
+        }
+        if (options.format === "table") {
+          console.log(renderClaimsTable(claims));
+          return;
+        }
+        for (const record of claims) {
+          console.log(`${record.id} [${record.status}] ${record.claim}`);
+          if (record.sources.length > 0) console.log(`  sources: ${record.sources.join(", ")}`);
+          if (record.artifacts.length > 0)
+            console.log(`  artifacts: ${record.artifacts.join(", ")}`);
+        }
+      },
+    );
 
   claim
     .command("trace")

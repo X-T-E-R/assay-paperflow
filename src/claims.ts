@@ -16,9 +16,23 @@ export interface ClaimRecord {
   readonly notes: readonly string[];
   readonly created_at: string;
   readonly updated_at: string;
+  /** Extension fields (e.g. verdict, confidence, integrity) pass through mutations untouched. */
+  readonly [extension: string]: unknown;
 }
 
 const CLAIM_STATUSES: readonly ClaimStatus[] = ["unverified", "verified", "rejected"];
+
+/** Fields owned by the ledger itself; they cannot be set through meta/extension input. */
+const LEDGER_FIELDS: ReadonlySet<string> = new Set([
+  "id",
+  "claim",
+  "status",
+  "sources",
+  "artifacts",
+  "notes",
+  "created_at",
+  "updated_at",
+]);
 
 export function parseClaimStatus(value: string): ClaimStatus {
   if ((CLAIM_STATUSES as readonly string[]).includes(value)) {
@@ -82,17 +96,31 @@ export interface AddClaimInput {
   readonly artifacts?: readonly string[];
   readonly note?: string;
   readonly status?: ClaimStatus;
+  /** Extension fields (verdict, confidence, integrity, ...) stored verbatim on the record. */
+  readonly meta?: Readonly<Record<string, unknown>>;
   readonly now?: Date;
 }
 
-export async function addClaim(root: string, input: AddClaimInput): Promise<ClaimRecord> {
+/** Drop meta keys that would collide with ledger-owned fields. */
+function sanitizeMeta(meta: Readonly<Record<string, unknown>> | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(meta ?? {})) {
+    if (LEDGER_FIELDS.has(key)) {
+      throw new PaperflowError("INVALID_CLAIM", `meta key '${key}' is reserved by the ledger`);
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+function buildClaim(claims: readonly ClaimRecord[], input: AddClaimInput): ClaimRecord {
   const text = input.claim.trim();
   if (text === "") {
     throw new PaperflowError("INVALID_CLAIM", "claim text cannot be empty");
   }
-  const claims = await loadClaims(root);
   const stamp = nowIso(input.now);
-  const record: ClaimRecord = {
+  return {
+    ...sanitizeMeta(input.meta),
     id: nextClaimId(claims),
     claim: text,
     status: input.status ?? "unverified",
@@ -102,9 +130,85 @@ export async function addClaim(root: string, input: AddClaimInput): Promise<Clai
     created_at: stamp,
     updated_at: stamp,
   };
+}
+
+export async function addClaim(root: string, input: AddClaimInput): Promise<ClaimRecord> {
+  const claims = await loadClaims(root);
+  const record = buildClaim(claims, input);
   claims.push(record);
   await saveClaims(root, claims);
   return record;
+}
+
+export interface ImportClaimsResult {
+  readonly added: readonly ClaimRecord[];
+  readonly skipped: readonly { line: number; claim: string; duplicateOf: string }[];
+}
+
+/**
+ * Bulk-import claims from JSONL text (one claim object per line). Each object
+ * needs `claim`; `status`, `sources`, `artifacts`, `notes` map to ledger fields
+ * and every other key is kept as an extension field. Ids are always assigned
+ * by the ledger; incoming ids land in `imported_id`. Lines whose claim text
+ * matches an existing claim (case-insensitive) are skipped.
+ */
+export async function importClaims(root: string, jsonl: string): Promise<ImportClaimsResult> {
+  const claims = await loadClaims(root);
+  const seen = new Set(claims.map((claim) => claim.claim.trim().toLowerCase()));
+  const added: ClaimRecord[] = [];
+  const skipped: { line: number; claim: string; duplicateOf: string }[] = [];
+
+  for (const [index, line] of jsonl.split("\n").entries()) {
+    const trimmed = line.trim();
+    if (trimmed === "") continue;
+    let value: unknown;
+    try {
+      value = JSON.parse(trimmed);
+    } catch {
+      throw new PaperflowError("INVALID_CLAIM", `import line ${index + 1} is not JSON`);
+    }
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw new PaperflowError("INVALID_CLAIM", `import line ${index + 1} is not an object`);
+    }
+    const entry = value as Record<string, unknown>;
+    const text = typeof entry.claim === "string" ? entry.claim.trim() : "";
+    if (text === "") {
+      throw new PaperflowError("INVALID_CLAIM", `import line ${index + 1} is missing 'claim'`);
+    }
+    const existing = [...claims, ...added].find(
+      (claim) => claim.claim.trim().toLowerCase() === text.toLowerCase(),
+    );
+    if (seen.has(text.toLowerCase())) {
+      skipped.push({ line: index + 1, claim: text, duplicateOf: existing?.id ?? "?" });
+      continue;
+    }
+
+    // Ledger-owned fields are re-derived; everything else rides along as meta.
+    const { claim: _claim, status, sources, artifacts, notes, id, created_at, updated_at, ...rest } =
+      entry;
+    void _claim;
+    void created_at;
+    void updated_at;
+    const meta: Record<string, unknown> = { ...rest };
+    if (typeof id === "string" && id.trim() !== "") {
+      meta.imported_id = id.trim();
+    }
+    const record = buildClaim([...claims, ...added], {
+      claim: text,
+      ...(status !== undefined ? { status: parseClaimStatus(String(status)) } : {}),
+      ...(Array.isArray(sources) ? { sources: sources.map(String) } : {}),
+      ...(Array.isArray(artifacts) ? { artifacts: artifacts.map(String) } : {}),
+      ...(Array.isArray(notes) && notes.length > 0 ? { note: notes.map(String).join("; ") } : {}),
+      meta,
+    });
+    added.push(record);
+    seen.add(text.toLowerCase());
+  }
+
+  if (added.length > 0) {
+    await saveClaims(root, [...claims, ...added]);
+  }
+  return { added, skipped };
 }
 
 export interface LinkClaimInput {
