@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# Workspace-owned Assay system contract; not part of this repo.
+system.yaml
 *.log
 .DS_Store
 Thumbs.db
