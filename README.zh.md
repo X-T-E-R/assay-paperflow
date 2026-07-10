@@ -65,7 +65,7 @@ paperflow status
 
 ## 路径角色
 
-工作区根目录的 `paperflow.yaml` 把稳定的角色名映射到相对路径（`bibliography`、`claims_ledger`、`manuscript`、`figures`……）。skill 通过角色解析位置（`paperflow paths resolve <role>`）而不是硬编码，也可以登记自己的角色。挪一个文件夹，改一行配置，所有 skill 照常工作。
+工作区根目录的 `paperflow.yaml` 把稳定的角色名映射到相对路径（`bibliography`、`literature`、`source_ledger`、`claims_ledger`、`plan_snapshot`、`narrative_arc`、`manuscript`、`figures`……）。skill 通过角色解析位置（`paperflow paths resolve <role>`）而不是硬编码，也可以登记自己的角色。挪一个文件夹，改一行配置，所有 skill 照常工作。
 
 ## Paperflow 刻意不做的事
 

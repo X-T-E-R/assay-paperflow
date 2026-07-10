@@ -65,7 +65,7 @@ paperflow status
 
 ## Path roles
 
-`paperflow.yaml` at the workspace root maps stable role names to workspace-relative paths (`bibliography`, `claims_ledger`, `manuscript`, `figures`, ...). Skills resolve locations through roles (`paperflow paths resolve <role>`) instead of hard-coding paths, and may add their own roles. Move a folder, update one line, and every skill still finds it.
+`paperflow.yaml` at the workspace root maps stable role names to workspace-relative paths (`bibliography`, `literature`, `source_ledger`, `claims_ledger`, `plan_snapshot`, `narrative_arc`, `manuscript`, `figures`, ...). Skills resolve locations through roles (`paperflow paths resolve <role>`) instead of hard-coding paths, and may add their own roles. Move a folder, update one line, and every skill still finds it.
 
 ## What Paperflow deliberately does not do
 

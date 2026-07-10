@@ -12,3 +12,7 @@ Suggested, not enforced:
 Bibliography management (Zotero, Better BibTeX, etc.) belongs to skills; they
 find this location through the `sources` and `bibliography` roles in
 `paperflow.yaml`.
+
+AI4S literature stages use `literature` for the reader-facing review/reading
+notes and `source_ledger` for the generated source-verification JSONL. The
+ledger is workflow evidence, not prose to paste into a manuscript.

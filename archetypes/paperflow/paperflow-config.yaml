@@ -9,6 +9,8 @@ roles:
   ai_packages: inbox/ai-packages
   sources: sources
   bibliography: sources/references.bib
+  literature: sources/literature
+  source_ledger: sources/literature/source-ledger.jsonl
   evidence: evidence
   claims_ledger: evidence/claims.jsonl
   claims_view: evidence/claims.md
@@ -16,10 +18,14 @@ roles:
   notes: notes
   idea_brief: notes/idea-brief.md
   experiment_plan: notes/experiment-plan.md
+  design_review: evidence/design-review.md
+  plan_snapshot: evidence/experiment-plan.freeze.json
+  plan_amendments: evidence/plan-amendments.jsonl
   data_raw: data/raw
   data_processed: data/processed
   code: code
   figures: figures
   manuscript: manuscript
+  narrative_arc: notes/narrative-arc.md
   review: review
   run_manifest: run-manifest.md

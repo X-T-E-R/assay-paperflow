@@ -41,6 +41,15 @@ describe("workspace discovery and roles", () => {
 
     expect(await resolveRole(root, "manuscript")).toBe(path.resolve(root, "manuscript"));
     expect(await resolveRole(root, "claims_view")).toBe(path.resolve(root, "evidence", "claims.md"));
+    expect(await resolveRole(root, "source_ledger")).toBe(
+      path.resolve(root, "sources", "literature", "source-ledger.jsonl"),
+    );
+    expect(await resolveRole(root, "plan_snapshot")).toBe(
+      path.resolve(root, "evidence", "experiment-plan.freeze.json"),
+    );
+    expect(await resolveRole(root, "narrative_arc")).toBe(
+      path.resolve(root, "notes", "narrative-arc.md"),
+    );
     await expect(resolveRole(root, "nonexistent")).rejects.toThrow(PaperflowError);
     await expect(resolveRole(root, "nonexistent")).rejects.toThrow(/Known roles/);
   });
