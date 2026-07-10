@@ -40,6 +40,7 @@ describe("workspace discovery and roles", () => {
     const root = await workspace();
 
     expect(await resolveRole(root, "manuscript")).toBe(path.resolve(root, "manuscript"));
+    expect(await resolveRole(root, "claims_view")).toBe(path.resolve(root, "evidence", "claims.md"));
     await expect(resolveRole(root, "nonexistent")).rejects.toThrow(PaperflowError);
     await expect(resolveRole(root, "nonexistent")).rejects.toThrow(/Known roles/);
   });

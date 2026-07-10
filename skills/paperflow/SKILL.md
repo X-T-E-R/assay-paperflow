@@ -21,7 +21,7 @@ When a task is about workspace lifecycle, use the assay-builder skill. When it i
 
 ## Invoke the CLI
 
-Resolve `scripts/paperflow.mjs` relative to this skill's root; it walks up through the install junction to the repo and runs the built CLI:
+Run `scripts/paperflow.mjs` relative to this skill's root; it walks up through the install junction to the repo and invokes the built CLI:
 
 ```bash
 node <skill-root>/scripts/paperflow.mjs <command>
@@ -47,7 +47,7 @@ These are guards, not a workflow. Apply whichever one the current action touches
 1. **Raw inputs stay raw.** Never edit `data/raw/` in place; derived work goes to `data/processed/` with the deriving script in `code/`.
 2. **AI output is quarantined until verified.** Any AI-generated package (zip or directory) enters through `paperflow intake <source> --label <label>`. Never unpack AI output directly into `sources/`, `data/`, `code/`, `figures/`, or `manuscript/`. After intake, fill `claims_to_verify.md` in the quarantine directory, verify claims, and only then move accepted material to formal locations. Review files flagged `review-binary` or `executable: true` in `MANIFEST.json` before use. Boundary: artifacts produced by gate-governed skills inside the workspace's own workflow write directly to their path roles and skip quarantine; `intake` is for external AI packages arriving from outside that workflow.
 3. **Claims trace to evidence.** When a statement matters enough to reach the manuscript, record it: `paperflow claim add "<text>" --source <ref> --artifact <ref>`. Verification requires at least one link — the CLI enforces this. Use `paperflow claim trace <ref>` to answer "what supports this figure/statement".
-4. **Resolve paths through roles.** Read locations from `paperflow.yaml` (`paperflow paths resolve <role>`) instead of hard-coding. Known roles include `bibliography`, `claims_ledger`, `manuscript`, `figures`, `data_raw`, `sources`, `ai_packages`, plus lifecycle-artifact roles `idea_brief`, `experiment_plan`, `audit`, `review`, `run_manifest`. Skills may add their own roles by editing `paperflow.yaml`.
+4. **Resolve paths through roles.** Read locations from `paperflow.yaml` (`paperflow paths resolve <role>`) instead of hard-coding. Known roles include `bibliography`, `claims_ledger`, `claims_view`, `manuscript`, `figures`, `data_raw`, `sources`, `ai_packages`, plus lifecycle-artifact roles `idea_brief`, `experiment_plan`, `audit`, `review`, `run_manifest`. `claims_view` is a generated human-readable projection; the ledger remains authoritative. Skills may add their own roles by editing `paperflow.yaml`.
 
 ## Commands
 
@@ -56,14 +56,15 @@ paperflow intake <zip-or-dir> [--label <label>]        # quarantine an AI packag
 paperflow claim add "<text>" [--source <ref...>] [--artifact <ref...>] [--note <note>] [--meta key=value...]
 paperflow claim import <file.jsonl>                    # bulk import; see --help for the input contract
 paperflow claim link <id> [--source <ref...>] [--artifact <ref...>]
-paperflow claim verify <id> [--status verified|rejected] [--note <note>]
+paperflow claim update <id> [--text <text>] [--note <note>] [--meta key=value...]
+paperflow claim verify <id> [--status unverified|verified|rejected] [--note <note>]
 paperflow claim list [--status unverified|verified|rejected] [--json] [--format table]
 paperflow claim trace <path-fragment-or-claim-id>
 paperflow paths list | paths resolve <role>
 paperflow status [--json]                              # quarantined packages + claims counts
 ```
 
-`--meta` stores extension fields verbatim on the JSONL record (e.g. `verdict=partial confidence=medium integrity=pass`); they survive `link`/`verify` round-trips. Evidence file paths always go through `--artifact`, not meta.
+`--meta` stores extension fields verbatim on the JSONL record (e.g. `verdict=partial confidence=medium integrity=pass`); they survive `link`/`update`/`verify` round-trips. `claim update` may replace the statement and merge extension fields, but rejects ledger-owned meta keys and duplicate statements. A real statement/meta change or a newly linked evidence path automatically resets `verified` to `unverified`; note-only updates and duplicate links do not. `verify --status unverified` remains available for invalidation caused outside those mutations. Evidence file paths always go through `--artifact`, not meta.
 
 All commands take `--root <dir>`; default root is discovered by walking up to the nearest `paperflow.yaml`.
 

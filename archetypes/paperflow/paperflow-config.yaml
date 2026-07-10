@@ -11,6 +11,7 @@ roles:
   bibliography: sources/references.bib
   evidence: evidence
   claims_ledger: evidence/claims.jsonl
+  claims_view: evidence/claims.md
   audit: evidence/audit
   notes: notes
   idea_brief: notes/idea-brief.md

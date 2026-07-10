@@ -74,6 +74,7 @@ export async function createWorkspace(): Promise<string> {
       "  bibliography: sources/references.bib",
       "  evidence: evidence",
       "  claims_ledger: evidence/claims.jsonl",
+      "  claims_view: evidence/claims.md",
       "  manuscript: manuscript",
       "",
     ].join("\n"),

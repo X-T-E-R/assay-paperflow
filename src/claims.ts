@@ -140,6 +140,66 @@ export async function addClaim(root: string, input: AddClaimInput): Promise<Clai
   return record;
 }
 
+export interface UpdateClaimInput {
+  readonly claim?: string;
+  readonly note?: string;
+  /** Extension fields (verdict, confidence, integrity, ...) merged onto the record. */
+  readonly meta?: Readonly<Record<string, unknown>>;
+  readonly now?: Date;
+}
+
+/** Update a claim's statement, note, or extension fields without replacing ledger-owned fields. */
+export async function updateClaim(
+  root: string,
+  id: string,
+  input: UpdateClaimInput,
+): Promise<ClaimRecord> {
+  const meta = sanitizeMeta(input.meta);
+  if (input.claim === undefined && input.note === undefined && Object.keys(meta).length === 0) {
+    throw new PaperflowError(
+      "INVALID_CLAIM",
+      "claim update requires --text, --note, or at least one --meta key=value",
+    );
+  }
+
+  const claims = await loadClaims(root);
+  const index = claims.findIndex((claim) => claim.id.toLowerCase() === id.trim().toLowerCase());
+  if (index === -1) {
+    throw new PaperflowError("NOT_FOUND", `claim not found: ${id}`);
+  }
+  const current = claims[index] as ClaimRecord;
+  const text = input.claim === undefined ? current.claim : input.claim.trim();
+  if (text === "") {
+    throw new PaperflowError("INVALID_CLAIM", "claim text cannot be empty");
+  }
+  const duplicate = claims.find(
+    (claim, claimIndex) =>
+      claimIndex !== index && claim.claim.trim().toLowerCase() === text.toLowerCase(),
+  );
+  if (duplicate) {
+    throw new PaperflowError(
+      "INVALID_CLAIM",
+      `claim text duplicates ${duplicate.id}; update that record or choose a distinct statement`,
+    );
+  }
+
+  const semanticChange =
+    text !== current.claim ||
+    Object.entries(meta).some(([key, value]) => JSON.stringify(current[key]) !== JSON.stringify(value));
+
+  const updated: ClaimRecord = {
+    ...current,
+    ...meta,
+    claim: text,
+    status: semanticChange && current.status === "verified" ? "unverified" : current.status,
+    notes: input.note ? [...current.notes, input.note] : current.notes,
+    updated_at: nowIso(input.now),
+  };
+  claims[index] = updated;
+  await saveClaims(root, claims);
+  return updated;
+}
+
 export interface ImportClaimsResult {
   readonly added: readonly ClaimRecord[];
   readonly skipped: readonly { line: number; claim: string; duplicateOf: string }[];
@@ -222,12 +282,19 @@ export async function linkClaim(
   id: string,
   input: LinkClaimInput,
 ): Promise<ClaimRecord> {
-  return mutateClaim(root, id, (claim) => ({
-    ...claim,
-    sources: [...new Set([...claim.sources, ...normalizeRefs(input.sources)])],
-    artifacts: [...new Set([...claim.artifacts, ...normalizeRefs(input.artifacts)])],
-    updated_at: nowIso(input.now),
-  }));
+  return mutateClaim(root, id, (claim) => {
+    const sources = [...new Set([...claim.sources, ...normalizeRefs(input.sources)])];
+    const artifacts = [...new Set([...claim.artifacts, ...normalizeRefs(input.artifacts)])];
+    const evidenceChanged =
+      sources.length !== claim.sources.length || artifacts.length !== claim.artifacts.length;
+    return {
+      ...claim,
+      status: evidenceChanged && claim.status === "verified" ? "unverified" : claim.status,
+      sources,
+      artifacts,
+      updated_at: nowIso(input.now),
+    };
+  });
 }
 
 export interface VerifyClaimInput {

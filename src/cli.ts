@@ -12,6 +12,7 @@ import {
   loadClaims,
   parseClaimStatus,
   traceClaims,
+  updateClaim,
   verifyClaim,
   type ClaimRecord,
 } from "./claims.js";
@@ -187,10 +188,33 @@ function buildProgram(): Command {
     );
 
   claim
+    .command("update")
+    .description("Update a claim statement, note, or extension fields")
+    .argument("<id>", "claim id, e.g. CLM-0001")
+    .option("--text <text>", "replacement claim statement")
+    .option("--note <note>", "append a note")
+    .option("--meta <key=value...>", "extension fields to merge onto the record")
+    .option("--root <dir>", "workspace root")
+    .action(
+      async (
+        id: string,
+        options: { text?: string; note?: string; meta?: string[] } & RootOption,
+      ) => {
+        const root = await workspaceRoot(options);
+        const record = await updateClaim(root, id, {
+          ...(options.text !== undefined ? { claim: options.text } : {}),
+          ...(options.note !== undefined ? { note: options.note } : {}),
+          ...(options.meta !== undefined ? { meta: parseMetaPairs(options.meta) } : {}),
+        });
+        console.log(`${record.id} [${record.status}] ${record.claim}`);
+      },
+    );
+
+  claim
     .command("verify")
-    .description("Mark a claim verified (requires at least one link) or rejected")
+    .description("Set claim verification status; verified requires at least one link")
     .argument("<id>", "claim id")
-    .option("--status <status>", "verified | rejected", "verified")
+    .option("--status <status>", "unverified | verified | rejected", "verified")
     .option("--note <note>", "verification note")
     .option("--root <dir>", "workspace root")
     .action(async (id: string, options: { status: string; note?: string } & RootOption) => {

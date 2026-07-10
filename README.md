@@ -82,14 +82,15 @@ paperflow intake <zip-or-dir> [--label <label>]   # quarantine an AI package
 paperflow claim add "<text>" [--source <ref...>] [--artifact <ref...>] [--meta key=value...]
 paperflow claim import <file.jsonl>               # bulk import; ids assigned by the ledger
 paperflow claim link <id> [--source <ref...>] [--artifact <ref...>]
-paperflow claim verify <id> [--status verified|rejected] [--note <note>]
+paperflow claim update <id> [--text <text>] [--note <note>] [--meta key=value...]
+paperflow claim verify <id> [--status unverified|verified|rejected] [--note <note>]
 paperflow claim list [--status <status>] [--json] [--format table]
 paperflow claim trace <path-fragment-or-id>
 paperflow paths list | resolve <role>
 paperflow status [--json]
 ```
 
-`--meta` writes extension fields (e.g. `verdict=partial confidence=medium`) verbatim onto the JSONL record; they pass through `link`/`verify` untouched. `claim import` takes JSONL — one object per line with a required `claim`; `status`/`sources`/`artifacts`/`notes` map to ledger fields, everything else is kept as extension fields, incoming `id` is preserved as `imported_id`, and duplicate claim texts are skipped.
+`--meta` writes extension fields (e.g. `verdict=partial confidence=medium`) verbatim onto the JSONL record; they pass through `link`/`update`/`verify` untouched unless explicitly replaced by `claim update`. Updates reject ledger-owned meta keys and duplicate statements. A real statement/meta change or a newly linked evidence path automatically resets `verified` to `unverified`; note-only updates and duplicate links do not. `verify --status unverified` handles invalidation caused outside those mutations. `claim import` takes JSONL — one object per line with a required `claim`; `status`/`sources`/`artifacts`/`notes` map to ledger fields, everything else is kept as extension fields, incoming `id` is preserved as `imported_id`, and duplicate claim texts are skipped.
 
 All commands accept `--root <dir>`; by default the workspace root is discovered by walking up from the current directory to the nearest `paperflow.yaml`.
 

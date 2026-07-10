@@ -2,7 +2,15 @@ import { rm } from "node:fs/promises";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { addClaim, importClaims, linkClaim, loadClaims, traceClaims, verifyClaim } from "../src/claims.js";
+import {
+  addClaim,
+  importClaims,
+  linkClaim,
+  loadClaims,
+  traceClaims,
+  updateClaim,
+  verifyClaim,
+} from "../src/claims.js";
 import { main } from "../src/cli.js";
 import { PaperflowError } from "../src/errors.js";
 import { collectStatus } from "../src/status.js";
@@ -106,6 +114,82 @@ describe("claims ledger", () => {
     expect(stored?.status).toBe("verified");
   });
 
+  it("updates statement and extension fields without losing ledger links", async () => {
+    const root = await workspace();
+    const claim = await addClaim(root, {
+      claim: "X beats baseline",
+      artifacts: ["results/metrics.csv"],
+      meta: { claim_id: "C1", verdict: "yes", confidence: "medium" },
+    });
+
+    const updated = await updateClaim(root, claim.id, {
+      claim: "X beats baseline on dataset D",
+      note: "narrowed after re-analysis",
+      meta: { verdict: "partial", confidence: "low", integrity: "warn" },
+    });
+
+    expect(updated.claim).toBe("X beats baseline on dataset D");
+    expect(updated.claim_id).toBe("C1");
+    expect(updated.verdict).toBe("partial");
+    expect(updated.confidence).toBe("low");
+    expect(updated.integrity).toBe("warn");
+    expect(updated.artifacts).toEqual(["results/metrics.csv"]);
+    expect(updated.notes).toContain("narrowed after re-analysis");
+  });
+
+  it("rejects reserved update meta, empty updates, and duplicate statements", async () => {
+    const root = await workspace();
+    const first = await addClaim(root, { claim: "First claim" });
+    await addClaim(root, { claim: "Second claim" });
+
+    await expect(updateClaim(root, first.id, {})).rejects.toThrow(/requires --text/);
+    await expect(updateClaim(root, first.id, { meta: { status: "verified" } })).rejects.toThrow(
+      /reserved by the ledger/,
+    );
+    await expect(updateClaim(root, first.id, { claim: "Second claim" })).rejects.toThrow(
+      /duplicates CLM-0002/,
+    );
+  });
+
+  it("resets stale verification to unverified", async () => {
+    const root = await workspace();
+    const claim = await addClaim(root, {
+      claim: "Linked claim",
+      artifacts: ["results/metrics.csv"],
+    });
+    await verifyClaim(root, claim.id, { status: "verified", note: "S6 pass" });
+    const reset = await verifyClaim(root, claim.id, {
+      status: "unverified",
+      note: "S3 evidence changed; re-audit required",
+    });
+    expect(reset.status).toBe("unverified");
+    expect(reset.notes).toContain("S3 evidence changed; re-audit required");
+  });
+
+  it("automatically invalidates verification after semantic or evidence changes", async () => {
+    const root = await workspace();
+    const claim = await addClaim(root, {
+      claim: "Stable statement",
+      artifacts: ["results/metrics.csv"],
+      meta: { confidence: "high" },
+    });
+    await verifyClaim(root, claim.id, { status: "verified" });
+
+    const noteOnly = await updateClaim(root, claim.id, { note: "audit trail only" });
+    expect(noteOnly.status).toBe("verified");
+    const sameMeta = await updateClaim(root, claim.id, { meta: { confidence: "high" } });
+    expect(sameMeta.status).toBe("verified");
+
+    const changedMeta = await updateClaim(root, claim.id, { meta: { confidence: "medium" } });
+    expect(changedMeta.status).toBe("unverified");
+    await verifyClaim(root, claim.id, { status: "verified" });
+
+    const repeatedLink = await linkClaim(root, claim.id, { artifacts: ["results/metrics.csv"] });
+    expect(repeatedLink.status).toBe("verified");
+    const changedLink = await linkClaim(root, claim.id, { artifacts: ["results/new.csv"] });
+    expect(changedLink.status).toBe("unverified");
+  });
+
   it("rejects meta keys that collide with ledger fields", async () => {
     const root = await workspace();
     await expect(
@@ -169,5 +253,50 @@ describe("claims ledger", () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it("updates and resets a claim through the CLI", async () => {
+    const root = await workspace();
+    await addClaim(root, {
+      claim: "Original statement",
+      artifacts: ["results/metrics.csv"],
+      meta: { claim_id: "C1", verdict: "yes" },
+    });
+
+    expect(
+      await main([
+        "node",
+        "paperflow",
+        "claim",
+        "update",
+        "CLM-0001",
+        "--text",
+        "Narrowed statement",
+        "--meta",
+        "verdict=partial",
+        "confidence=medium",
+        "--root",
+        root,
+      ]),
+    ).toBe(0);
+    expect(
+      await main([
+        "node",
+        "paperflow",
+        "claim",
+        "verify",
+        "CLM-0001",
+        "--status",
+        "unverified",
+        "--root",
+        root,
+      ]),
+    ).toBe(0);
+
+    const [stored] = await loadClaims(root);
+    expect(stored?.claim).toBe("Narrowed statement");
+    expect(stored?.verdict).toBe("partial");
+    expect(stored?.confidence).toBe("medium");
+    expect(stored?.status).toBe("unverified");
   });
 });

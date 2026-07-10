@@ -1,0 +1,4 @@
+interface:
+  display_name: "Paperflow"
+  short_description: "Safeguard paper workspaces and claim evidence"
+  default_prompt: "Use $paperflow to manage this paper workspace's claims and evidence"
