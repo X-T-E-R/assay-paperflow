@@ -1,9 +1,10 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { PaperflowError } from "./errors.js";
-import { nowIso, toPosixPath } from "./util.js";
+import { nowIso, sha256, toPosixPath } from "./util.js";
 import { resolveRole } from "./workspace.js";
+import { atomicReplaceFile, fingerprint, isPortableRelativePath, isRecord, stableJson } from "./runtime/internal.js";
 
 export type ClaimStatus = "unverified" | "verified" | "rejected";
 
@@ -32,7 +33,18 @@ const LEDGER_FIELDS: ReadonlySet<string> = new Set([
   "notes",
   "created_at",
   "updated_at",
+  "verification",
 ]);
+
+export interface ClaimVerificationProvenance {
+  readonly schema: "paperflow.claim-verification/v1";
+  readonly audit_id: string;
+  readonly validator: { readonly id: string; readonly version: string; readonly fingerprint: string };
+  readonly report: { readonly path: string; readonly sha256: string };
+  readonly outcome: string;
+  readonly claim_fingerprint: string;
+  readonly evidence_fingerprint: string;
+}
 
 export function parseClaimStatus(value: string): ClaimStatus {
   if ((CLAIM_STATUSES as readonly string[]).includes(value)) {
@@ -68,15 +80,77 @@ export async function loadClaims(root: string): Promise<ClaimRecord[]> {
       });
     }
   }
-  return claims;
+  return validateClaimIdentities(claims);
 }
 
-async function saveClaims(root: string, claims: readonly ClaimRecord[]): Promise<string> {
+async function saveClaims(root: string, claims: readonly ClaimRecord[], expectedLedgerSha256: string): Promise<string> {
   const file = await ledgerPath(root);
+  const observed = await claimsLedgerFingerprint(root);
+  if (observed !== expectedLedgerSha256) throw new PaperflowError("STATE_CONFLICT", "Claims ledger changed during mutation", { expected: expectedLedgerSha256, observed });
   await mkdir(path.dirname(file), { recursive: true });
-  const body = claims.map((claim) => JSON.stringify(claim)).join("\n");
-  await writeFile(file, body === "" ? "" : `${body}\n`, "utf8");
+  await atomicReplaceFile(file, serializeClaims(claims), { temporaryPrefix: ".claims" });
   return file;
+}
+
+function serializeClaims(claims: readonly ClaimRecord[]): string {
+  const body = claims.map((claim) => JSON.stringify(claim)).join("\n");
+  return body === "" ? "" : `${body}\n`;
+}
+
+function locatorIds(record: ClaimRecord): readonly string[] {
+  const locator = record.locator;
+  if (locator === undefined) return [];
+  // Legacy locator shapes remain readable. The pack-owned validator diagnoses
+  // and rejects them for G3/G6; Paperflow validates identities only once the
+  // canonical schema marker is present.
+  if (!isRecord(locator) || locator.schema !== "locator-v1") return [];
+  const direct = Array.isArray(locator.direct) ? locator.direct : [];
+  const derived = Array.isArray(locator.derived) ? locator.derived : [];
+  const ids: string[] = [];
+  for (const item of [...direct, ...derived]) {
+    if (!isRecord(item) || typeof item.id !== "string" || item.id.trim() === "") {
+      throw new PaperflowError("INVALID_CLAIM", `${record.id} locator entries require stable ids`);
+    }
+    ids.push(item.id);
+  }
+  if (new Set(ids).size !== ids.length) throw new PaperflowError("INVALID_CLAIM", `${record.id} contains duplicate locator ids`);
+  return ids;
+}
+
+/** Enforce the ledger/domain/locator identities needed by G3 and G6. */
+export function validateClaimIdentities(claims: readonly ClaimRecord[]): ClaimRecord[] {
+  const ledgerIds = new Set<string>();
+  const domainIds = new Set<string>();
+  for (const record of claims) {
+    if (!/^[A-Za-z][A-Za-z0-9._-]*$/u.test(record.id) || ledgerIds.has(record.id)) {
+      throw new PaperflowError("INVALID_CLAIM", `claims ledger contains an invalid or duplicate id: ${record.id}`);
+    }
+    ledgerIds.add(record.id);
+    if (record.claim_id !== undefined) {
+      if (typeof record.claim_id !== "string" || record.claim_id.trim() === "" || domainIds.has(record.claim_id)) {
+        throw new PaperflowError("INVALID_CLAIM", `claims ledger contains an invalid or duplicate claim_id: ${String(record.claim_id)}`);
+      }
+      domainIds.add(record.claim_id);
+    }
+    locatorIds(record);
+  }
+  return [...claims];
+}
+
+/** Semantic freshness excludes notes/timestamps/status and runtime audit provenance. */
+export function claimSemanticFingerprint(record: ClaimRecord): string {
+  const semantic = Object.fromEntries(Object.entries(record).filter(([key]) =>
+    !["status", "notes", "created_at", "updated_at", "verification"].includes(key) &&
+    !key.startsWith("_paperflow_")));
+  return fingerprint(semantic);
+}
+
+export async function claimsLedgerFingerprint(root: string): Promise<string> {
+  const file = await ledgerPath(root);
+  try { return sha256(await readFile(file)); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return sha256("");
+    throw error;
+  }
 }
 
 function nextClaimId(claims: readonly ClaimRecord[]): string {
@@ -133,11 +207,11 @@ function buildClaim(claims: readonly ClaimRecord[], input: AddClaimInput): Claim
 }
 
 export async function addClaim(root: string, input: AddClaimInput): Promise<ClaimRecord> {
-  const claims = await loadClaims(root);
-  const record = buildClaim(claims, input);
-  claims.push(record);
-  await saveClaims(root, claims);
-  return record;
+  return withClaimsMutation(root, (claims) => {
+    const record = buildClaim(claims, input);
+    claims.push(record);
+    return { result: record, write: true };
+  });
 }
 
 export interface UpdateClaimInput {
@@ -162,42 +236,19 @@ export async function updateClaim(
     );
   }
 
-  const claims = await loadClaims(root);
-  const index = claims.findIndex((claim) => claim.id.toLowerCase() === id.trim().toLowerCase());
-  if (index === -1) {
-    throw new PaperflowError("NOT_FOUND", `claim not found: ${id}`);
-  }
-  const current = claims[index] as ClaimRecord;
-  const text = input.claim === undefined ? current.claim : input.claim.trim();
-  if (text === "") {
-    throw new PaperflowError("INVALID_CLAIM", "claim text cannot be empty");
-  }
-  const duplicate = claims.find(
-    (claim, claimIndex) =>
-      claimIndex !== index && claim.claim.trim().toLowerCase() === text.toLowerCase(),
-  );
-  if (duplicate) {
-    throw new PaperflowError(
-      "INVALID_CLAIM",
-      `claim text duplicates ${duplicate.id}; update that record or choose a distinct statement`,
-    );
-  }
-
-  const semanticChange =
-    text !== current.claim ||
-    Object.entries(meta).some(([key, value]) => JSON.stringify(current[key]) !== JSON.stringify(value));
-
-  const updated: ClaimRecord = {
-    ...current,
-    ...meta,
-    claim: text,
-    status: semanticChange && current.status === "verified" ? "unverified" : current.status,
-    notes: input.note ? [...current.notes, input.note] : current.notes,
-    updated_at: nowIso(input.now),
-  };
-  claims[index] = updated;
-  await saveClaims(root, claims);
-  return updated;
+  return withClaimsMutation(root, (claims) => {
+    const index = claims.findIndex((claim) => claim.id.toLowerCase() === id.trim().toLowerCase());
+    if (index === -1) throw new PaperflowError("NOT_FOUND", `claim not found: ${id}`);
+    const current = claims[index] as ClaimRecord;
+    const text = input.claim === undefined ? current.claim : input.claim.trim();
+    if (text === "") throw new PaperflowError("INVALID_CLAIM", "claim text cannot be empty");
+    const duplicate = claims.find((claim, claimIndex) => claimIndex !== index && claim.claim.trim().toLowerCase() === text.toLowerCase());
+    if (duplicate) throw new PaperflowError("INVALID_CLAIM", `claim text duplicates ${duplicate.id}; update that record or choose a distinct statement`);
+    const semanticChange = text !== current.claim || Object.entries(meta).some(([key, value]) => JSON.stringify(current[key]) !== JSON.stringify(value));
+    const updated: ClaimRecord = { ...current, ...meta, claim: text, status: semanticChange && current.status === "verified" ? "unverified" : current.status, ...(semanticChange ? { verification: undefined } : {}), notes: input.note ? [...current.notes, input.note] : current.notes, updated_at: nowIso(input.now) };
+    claims[index] = updated;
+    return { result: updated, write: true };
+  });
 }
 
 export interface ImportClaimsResult {
@@ -213,7 +264,7 @@ export interface ImportClaimsResult {
  * matches an existing claim (case-insensitive) are skipped.
  */
 export async function importClaims(root: string, jsonl: string): Promise<ImportClaimsResult> {
-  const claims = await loadClaims(root);
+  return withClaimsMutation(root, (claims) => {
   const seen = new Set(claims.map((claim) => claim.claim.trim().toLowerCase()));
   const added: ClaimRecord[] = [];
   const skipped: { line: number; claim: string; duplicateOf: string }[] = [];
@@ -265,10 +316,9 @@ export async function importClaims(root: string, jsonl: string): Promise<ImportC
     seen.add(text.toLowerCase());
   }
 
-  if (added.length > 0) {
-    await saveClaims(root, [...claims, ...added]);
-  }
-  return { added, skipped };
+    if (added.length > 0) claims.push(...added);
+    return { result: { added, skipped }, write: added.length > 0 };
+  });
 }
 
 export interface LinkClaimInput {
@@ -290,6 +340,7 @@ export async function linkClaim(
     return {
       ...claim,
       status: evidenceChanged && claim.status === "verified" ? "unverified" : claim.status,
+      ...(evidenceChanged ? { verification: undefined } : {}),
       sources,
       artifacts,
       updated_at: nowIso(input.now),
@@ -319,6 +370,7 @@ export async function verifyClaim(
     return {
       ...claim,
       status,
+      verification: undefined,
       notes: input.note ? [...claim.notes, input.note] : claim.notes,
       updated_at: nowIso(input.now),
     };
@@ -341,17 +393,154 @@ async function mutateClaim(
   id: string,
   mutate: (claim: ClaimRecord) => ClaimRecord,
 ): Promise<ClaimRecord> {
-  const claims = await loadClaims(root);
-  const index = claims.findIndex((claim) => claim.id.toLowerCase() === id.trim().toLowerCase());
-  if (index === -1) {
-    throw new PaperflowError("NOT_FOUND", `claim not found: ${id}`);
-  }
-  const updated = mutate(claims[index] as ClaimRecord);
-  claims[index] = updated;
-  await saveClaims(root, claims);
-  return updated;
+  return withClaimsMutation(root, (claims) => {
+    const index = claims.findIndex((claim) => claim.id.toLowerCase() === id.trim().toLowerCase());
+    if (index === -1) throw new PaperflowError("NOT_FOUND", `claim not found: ${id}`);
+    const updated = mutate(claims[index] as ClaimRecord);
+    claims[index] = updated;
+    return { result: updated, write: true };
+  });
 }
 
 function normalizeRefs(refs: readonly string[] | undefined): string[] {
   return [...new Set((refs ?? []).map((ref) => toPosixPath(ref.trim())).filter((ref) => ref !== ""))];
+}
+
+export interface ClaimVerificationOutcome {
+  readonly ledger_id: string;
+  readonly claim_id: string;
+  readonly outcome: string;
+  readonly claim_fingerprint: string;
+  readonly evidence_fingerprint: string;
+}
+
+export interface ClaimWritebackAuthorization {
+  readonly schema: "paperflow.claim-writeback-authorization/v1";
+  readonly gate_id: "G6";
+  readonly result: "pass" | "fail";
+  readonly bundle_current: true;
+  readonly audit_id: string;
+  readonly validator: ClaimVerificationProvenance["validator"];
+  readonly report: ClaimVerificationProvenance["report"];
+}
+
+export interface ApplyClaimVerificationBatchInput {
+  readonly expected_ledger_sha256: string;
+  readonly authorization: ClaimWritebackAuthorization;
+  readonly outcomes: readonly ClaimVerificationOutcome[];
+  readonly now?: Date;
+}
+
+export interface ApplyClaimVerificationBatchResult {
+  readonly idempotent: boolean;
+  readonly before_sha256: string;
+  readonly after_sha256: string;
+  readonly claims: readonly ClaimRecord[];
+}
+
+function validateAuthorization(value: ClaimWritebackAuthorization): void {
+  if (
+    value.schema !== "paperflow.claim-writeback-authorization/v1" || value.gate_id !== "G6" ||
+    (value.result !== "pass" && value.result !== "fail") || value.bundle_current !== true ||
+    !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/u.test(value.audit_id) ||
+    !/^[a-z][a-z0-9.-]+(?:\/[a-z0-9.-]+)*?\/v[1-9][0-9]*$/u.test(value.validator.id) ||
+    !/^(?:sha256:)?[0-9a-f]{64}$/u.test(value.validator.fingerprint) ||
+    !isPortableRelativePath(value.report.path) || !/^(?:sha256:)?[0-9a-f]{64}$/u.test(value.report.sha256)
+  ) throw new PaperflowError("CLAIM_WRITEBACK_UNAUTHORIZED", "G6 claim writeback authorization is invalid or stale");
+}
+
+function provenanceMatches(record: ClaimRecord, input: ApplyClaimVerificationBatchInput, outcome: ClaimVerificationOutcome): boolean {
+  const value = record.verification;
+  return isRecord(value) && value.schema === "paperflow.claim-verification/v1" &&
+    value.audit_id === input.authorization.audit_id && value.outcome === outcome.outcome &&
+    value.claim_fingerprint === outcome.claim_fingerprint && value.evidence_fingerprint === outcome.evidence_fingerprint &&
+    stableJson(value.validator) === stableJson(input.authorization.validator) && stableJson(value.report) === stableJson(input.authorization.report);
+}
+
+async function withClaimsLock<T>(root: string, operation: () => Promise<T>): Promise<T> {
+  const lock = `${await ledgerPath(root)}.lock`;
+  await mkdir(path.dirname(lock), { recursive: true });
+  let handle;
+  try {
+    handle = await open(lock, "wx", 0o600);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new PaperflowError("CLAIM_WRITEBACK_LOCKED", "Claims ledger is locked by another writer");
+    throw error;
+  }
+  try { return await operation(); } finally {
+    await handle.close().catch(() => undefined);
+    await rm(lock, { force: true }).catch(() => undefined);
+  }
+}
+
+async function withClaimsMutation<T>(
+  root: string,
+  operation: (claims: ClaimRecord[]) => { readonly result: T; readonly write: boolean } | Promise<{ readonly result: T; readonly write: boolean }>,
+): Promise<T> {
+  return withClaimsLock(root, async () => {
+    const expected = await claimsLedgerFingerprint(root);
+    const claims = validateClaimIdentities(await loadClaims(root));
+    const mutation = await operation(claims);
+    if (mutation.write) await saveClaims(root, claims, expected);
+    return mutation.result;
+  });
+}
+
+/** Locked all-or-nothing CAS used only after a trusted, fresh G6 validator result. */
+export async function applyClaimVerificationBatch(
+  root: string,
+  input: ApplyClaimVerificationBatchInput,
+): Promise<ApplyClaimVerificationBatchResult> {
+  validateAuthorization(input.authorization);
+  if (input.outcomes.length === 0) throw new PaperflowError("CLAIM_WRITEBACK_INVALID", "G6 writeback requires at least one audited claim");
+  return withClaimsLock(root, async () => {
+    const claims = validateClaimIdentities(await loadClaims(root));
+    const currentBytes = serializeClaims(claims);
+    const currentHash = sha256(currentBytes);
+    const byLedger = new Map(claims.map((record) => [record.id, record]));
+    const seen = new Set<string>();
+    for (const outcome of input.outcomes) {
+      if (
+        !/^[A-Za-z][A-Za-z0-9._-]*$/u.test(outcome.ledger_id) || outcome.claim_id.trim() === "" ||
+        outcome.outcome.trim() === "" || !/^(?:sha256:)?[0-9a-f]{64}$/u.test(outcome.claim_fingerprint) ||
+        !/^(?:sha256:)?[0-9a-f]{64}$/u.test(outcome.evidence_fingerprint)
+      ) throw new PaperflowError("CLAIM_WRITEBACK_INVALID", "Claim writeback outcome has malformed identities or fingerprints");
+      if (seen.has(outcome.ledger_id)) throw new PaperflowError("CLAIM_WRITEBACK_INVALID", `Duplicate writeback target: ${outcome.ledger_id}`);
+      seen.add(outcome.ledger_id);
+      const record = byLedger.get(outcome.ledger_id);
+      if (!record || record.claim_id !== outcome.claim_id) throw new PaperflowError("CLAIM_WRITEBACK_INVALID", `Writeback target identity mismatch: ${outcome.ledger_id}`);
+      if (claimSemanticFingerprint(record) !== outcome.claim_fingerprint) throw new PaperflowError("CLAIM_WRITEBACK_CONFLICT", `Claim changed since audit: ${outcome.ledger_id}`);
+    }
+    const alreadyApplied = input.outcomes.every((outcome) => {
+      const record = byLedger.get(outcome.ledger_id) as ClaimRecord;
+      const accepted = outcome.outcome === "exact_match" || outcome.outcome === "rounding_ok";
+      return record.status === (accepted ? "verified" : "unverified") && provenanceMatches(record, input, outcome);
+    });
+    if (alreadyApplied) return { idempotent: true, before_sha256: currentHash, after_sha256: currentHash, claims };
+    if (currentHash !== input.expected_ledger_sha256.replace(/^sha256:/u, "")) {
+      throw new PaperflowError("CLAIM_WRITEBACK_CONFLICT", "Claims ledger bytes changed since validator input", {
+        expected: input.expected_ledger_sha256,
+        observed: currentHash,
+      });
+    }
+    const stamp = nowIso(input.now);
+    const updated = claims.map((record) => {
+      const outcome = input.outcomes.find((candidate) => candidate.ledger_id === record.id);
+      if (!outcome) return record;
+      const accepted = outcome.outcome === "exact_match" || outcome.outcome === "rounding_ok";
+      const verification: ClaimVerificationProvenance = {
+        schema: "paperflow.claim-verification/v1",
+        audit_id: input.authorization.audit_id,
+        validator: { ...input.authorization.validator },
+        report: { ...input.authorization.report },
+        outcome: outcome.outcome,
+        claim_fingerprint: outcome.claim_fingerprint,
+        evidence_fingerprint: outcome.evidence_fingerprint,
+      };
+      return { ...record, status: accepted ? "verified" as const : "unverified" as const, verification, updated_at: stamp };
+    });
+    const content = serializeClaims(updated);
+    await atomicReplaceFile(await ledgerPath(root), content, { temporaryPrefix: ".claims-g6" });
+    return { idempotent: false, before_sha256: currentHash, after_sha256: sha256(content), claims: updated };
+  });
 }

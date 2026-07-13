@@ -1,8 +1,7 @@
 # Paperflow path roles for {{project}}.
 #
-# Skills resolve semantic locations from this file instead of hard-coding
-# paths (`paperflow paths resolve <role>`). Keys are stable role names;
-# values are workspace-relative paths. Skills may add their own roles.
+# Paperflow resolves semantic locations from this file instead of hard-coding
+# paths (`paperflow paths resolve <role>`). Values remain workspace-relative.
 project: "{{project}}"
 roles:
   inbox: inbox
@@ -15,6 +14,8 @@ roles:
   claims_ledger: evidence/claims.jsonl
   claims_view: evidence/claims.md
   audit: evidence/audit
+  validator_receipts: evidence/audit/receipts
+  runtime: evidence/runtime
   notes: notes
   idea_brief: notes/idea-brief.md
   experiment_plan: notes/experiment-plan.md
@@ -26,6 +27,7 @@ roles:
   code: code
   figures: figures
   manuscript: manuscript
+  package: manuscript/package
   narrative_arc: notes/narrative-arc.md
   review: review
   run_manifest: run-manifest.md

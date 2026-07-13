@@ -4,6 +4,7 @@ import path from "node:path";
 import { parse } from "yaml";
 
 import { PaperflowError } from "./errors.js";
+import { isPortableRelativePath, pathInside } from "./runtime/internal.js";
 
 export const CONFIG_FILE = "paperflow.yaml";
 
@@ -70,7 +71,7 @@ export async function loadConfig(root: string): Promise<PaperflowConfig> {
           file,
         });
       }
-      roles[key] = entry.trim();
+      roles[key] = entry;
     }
   }
   return { project, roles };
@@ -86,5 +87,21 @@ export async function resolveRole(root: string, role: string): Promise<string> {
       `role not found: ${role}. Known roles: ${Object.keys(config.roles).sort().join(", ") || "none"}`,
     );
   }
-  return path.resolve(root, value);
+  if (!isPortableRelativePath(value)) {
+    throw new PaperflowError(
+      "INVALID_CONFIG",
+      `role '${role}' must be a normalized workspace-relative POSIX path`,
+      { file: path.join(root, CONFIG_FILE), role, value },
+    );
+  }
+  const resolvedRoot = path.resolve(root);
+  const target = path.resolve(resolvedRoot, ...value.split("/"));
+  if (!pathInside(resolvedRoot, target)) {
+    throw new PaperflowError("INVALID_CONFIG", `role '${role}' escapes the workspace`, {
+      file: path.join(root, CONFIG_FILE),
+      role,
+      value,
+    });
+  }
+  return target;
 }

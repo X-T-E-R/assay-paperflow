@@ -1,4 +1,4 @@
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -52,5 +52,37 @@ describe("workspace discovery and roles", () => {
     );
     await expect(resolveRole(root, "nonexistent")).rejects.toThrow(PaperflowError);
     await expect(resolveRole(root, "nonexistent")).rejects.toThrow(/Known roles/);
+  });
+
+  it("enforces normalized portable workspace-relative role paths without requiring targets to exist", async () => {
+    const root = await workspace();
+    const writeRole = async (value: string): Promise<void> => {
+      await writeFile(path.join(root, "paperflow.yaml"), `project: Test\nroles:\n  candidate: ${value}\n`, "utf8");
+    };
+    await writeRole("future/deep/artifact.json");
+    expect(await resolveRole(root, "candidate")).toBe(path.join(root, "future", "deep", "artifact.json"));
+
+    for (const invalid of [
+      "/absolute",
+      "C:/drive/path",
+      "//server/share",
+      String.raw`\\server\share`,
+      String.raw`folder\file`,
+      ".",
+      "..",
+      "../outside",
+      "folder/../outside",
+      "folder/./file",
+      "folder//file",
+    ]) {
+      await writeRole(invalid);
+      await expect(resolveRole(root, "candidate"), invalid).rejects.toMatchObject({ code: "INVALID_CONFIG" });
+    }
+  });
+
+  it("rejects empty role values", async () => {
+    const root = await workspace();
+    await writeFile(path.join(root, "paperflow.yaml"), "project: Test\nroles:\n  candidate: ''\n", "utf8");
+    await expect(resolveRole(root, "candidate")).rejects.toMatchObject({ code: "INVALID_CONFIG" });
   });
 });

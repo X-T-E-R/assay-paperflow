@@ -1,144 +1,90 @@
 #!/usr/bin/env node
-// Install Paperflow from this repo:
-//   1. build the CLI (dist/ is not committed),
-//   2. junction/symlink skills/paperflow into a skills directory,
-//   3. copy archetypes/paperflow.yaml (+ template dir) into an Assay
-//      archetypes directory so `assay init --archetype paperflow` works.
-//
-// Usage:
-//   node scripts/install.mjs [--skills-target <dir>] [--archetypes-target <dir>]
-//                            [--force] [--no-build] [--dry-run]
-//
-// Defaults: --skills-target ~/.agents/skills
-//           --archetypes-target ~/.assay/archetypes
 import { execSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-} from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const repoRoot = dirname(dirname(realpathSync(fileURLToPath(import.meta.url))));
-const skillSrc = join(repoRoot, "skills", "paperflow");
-const archetypeYamlSrc = join(repoRoot, "archetypes", "paperflow.yaml");
-const archetypeDirSrc = join(repoRoot, "archetypes", "paperflow");
+import { applyInstall, planInstall } from "./managed-install.mjs";
 
-const HELP = `paperflow installer
+const repoRoot = dirname(dirname(realpathSync(fileURLToPath(import.meta.url))));
+const pkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
+const HELP = `paperflow managed installer
 
   node scripts/install.mjs [--skills-target <dir>] [--archetypes-target <dir>]
-                           [--force] [--no-build] [--dry-run]
+                           [--state-root <dir>] [--dry-run] [--no-build]
+                           [--repair-managed] [--conflict skip|replace-managed]
 
-  --skills-target      skills directory (default ~/.agents/skills)
-  --archetypes-target  assay archetypes directory (default ~/.assay/archetypes)
-  --force              replace an existing skill link/dir
-  --no-build           skip pnpm install + build (only link/copy)
-  --dry-run            print the plan without changing anything
+Unknown, unmanaged, and modified targets are never replaced by --force.
+--force is retained only as an alias for --repair-managed.
 `;
 
 function parseArgs(argv) {
-  const opts = {
+  const options = {
     skillsTarget: join(homedir(), ".agents", "skills"),
     archetypesTarget: join(homedir(), ".assay", "archetypes"),
-    force: false,
-    build: true,
+    stateRoot: join(homedir(), ".paperflow", "install"),
     dryRun: false,
+    build: true,
+    repairManaged: false,
+    conflict: "skip",
   };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--skills-target") opts.skillsTarget = resolve(argv[++i]);
-    else if (a === "--archetypes-target") opts.archetypesTarget = resolve(argv[++i]);
-    else if (a === "--force") opts.force = true;
-    else if (a === "--no-build") opts.build = false;
-    else if (a === "--dry-run") opts.dryRun = true;
-    else if (a === "--help" || a === "-h") opts.help = true;
-    else throw new Error(`unknown argument: ${a}`);
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    const value = () => {
+      const next = argv[++index];
+      if (!next) throw new Error(`${arg} requires a value`);
+      return resolve(next);
+    };
+    if (arg === "--skills-target") options.skillsTarget = value();
+    else if (arg === "--archetypes-target") options.archetypesTarget = value();
+    else if (arg === "--state-root") options.stateRoot = value();
+    else if (arg === "--dry-run") options.dryRun = true;
+    else if (arg === "--no-build") options.build = false;
+    else if (arg === "--repair-managed") options.repairManaged = true;
+    else if (arg === "--conflict") {
+      const next = argv[++index];
+      if (!["skip", "replace-managed"].includes(next)) throw new Error("--conflict must be skip or replace-managed");
+      options.conflict = next;
+    } else if (arg === "--force") {
+      options.repairManaged = true;
+    } else if (arg === "--help" || arg === "-h") options.help = true;
+    else throw new Error(`unknown argument: ${arg}`);
   }
-  return opts;
-}
-
-function run(cmd, opts) {
-  console.log(`  $ ${cmd}`);
-  if (opts.dryRun) return;
-  execSync(cmd, { cwd: repoRoot, stdio: "inherit" });
-}
-
-function linkState(dest) {
-  if (!existsSync(dest)) {
-    try {
-      lstatSync(dest);
-      return "broken-link";
-    } catch {
-      return "absent";
-    }
-  }
-  return lstatSync(dest).isSymbolicLink() ? "link" : "dir";
+  return options;
 }
 
 function main() {
-  const opts = parseArgs(process.argv.slice(2));
-  if (opts.help) {
-    process.stdout.write(HELP);
-    return;
+  const options = parseArgs(process.argv.slice(2));
+  if (options.help) return process.stdout.write(HELP);
+  const sources = {
+    skillSource: join(repoRoot, "skills", "paperflow"),
+    archetypeYamlSource: join(repoRoot, "archetypes", "paperflow.yaml"),
+    archetypeTreeSource: join(repoRoot, "archetypes", "paperflow"),
+  };
+  for (const source of Object.values(sources)) if (!existsSync(source)) throw new Error(`source missing: ${source}`);
+  const engineOptions = {
+    ...options,
+    ...sources,
+    repoRoot,
+    installerVersion: 1,
+    sourceVersion: pkg.version,
+  };
+  const plan = planInstall(engineOptions);
+  process.stdout.write(`paperflow installer${options.dryRun ? " (dry-run)" : ""}\n`);
+  for (const item of plan.artifacts) {
+    process.stdout.write(`  ${item.id}: ${item.classification} -> ${item.action} (${item.destination})\n`);
   }
-
-  for (const src of [skillSrc, archetypeYamlSrc, archetypeDirSrc]) {
-    if (!existsSync(src)) throw new Error(`source missing: ${src}`);
+  if (options.dryRun) return process.stdout.write("nothing changed\n");
+  if (options.build) {
+    execSync("pnpm install", { cwd: repoRoot, stdio: "inherit" });
+    execSync("pnpm build", { cwd: repoRoot, stdio: "inherit" });
   }
-
-  console.log(`paperflow installer${opts.dryRun ? " (dry-run)" : ""}`);
-  console.log(`  repo: ${repoRoot}`);
-
-  if (opts.build) {
-    console.log("\nbuilding:");
-    run("pnpm install", opts);
-    run("pnpm build", opts);
-  } else {
-    console.log("\nskipping build (--no-build)");
-  }
-
-  const skillDest = join(opts.skillsTarget, "paperflow");
-  const linkType = process.platform === "win32" ? "junction" : "dir";
-  console.log(`\nlinking skill: ${skillDest} -> ${skillSrc} [${linkType}]`);
-  const state = linkState(skillDest);
-  if (state !== "absent") {
-    if (!opts.force) {
-      throw new Error(`destination exists (${state}): ${skillDest}\n  pass --force to replace it`);
-    }
-    console.log(`  removing existing ${state}`);
-    if (!opts.dryRun) rmSync(skillDest, { recursive: true, force: true });
-  }
-  if (!opts.dryRun) {
-    mkdirSync(opts.skillsTarget, { recursive: true });
-    symlinkSync(skillSrc, skillDest, linkType);
-  }
-
-  // The archetype is copied, not linked: assay reads it at init time and a
-  // stale copy fails loudly, while a broken link would fail confusingly.
-  console.log(`\ncopying archetype to: ${opts.archetypesTarget}`);
-  if (!opts.dryRun) {
-    mkdirSync(opts.archetypesTarget, { recursive: true });
-    cpSync(archetypeYamlSrc, join(opts.archetypesTarget, "paperflow.yaml"));
-    cpSync(archetypeDirSrc, join(opts.archetypesTarget, "paperflow"), {
-      recursive: true,
-      force: true,
-    });
-  }
-
-  console.log(`\ndone.${opts.dryRun ? " (nothing changed)" : ""}`);
-  console.log(`create a workspace: assay init <dir> --name <name> --archetype paperflow`);
-  console.log(`invoke the CLI:     node ${join(skillDest, "scripts", "paperflow.mjs")} --help`);
+  const result = applyInstall(plan, engineOptions);
+  process.stdout.write(`registry: ${result.registryFile}\nchanged: ${result.changed.join(", ") || "none"}\n`);
 }
 
-try {
-  main();
-} catch (err) {
-  process.stderr.write(`install failed: ${err.message}\n`);
-  process.exit(1);
+try { main(); } catch (error) {
+  process.stderr.write(`install failed: ${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
 }

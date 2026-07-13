@@ -1,6 +1,6 @@
 # {{project}}
 
-A paper-direction research workspace, managed by Assay with the Paperflow archetype.
+A Paperflow-backed AI4S research workspace, managed by Assay.
 
 The base holds structure and integrity invariants. Behavior comes from skills:
 writing, figures, and bibliography tools plug in through the path roles in
@@ -24,5 +24,9 @@ Integrity invariants:
 2. AI output is quarantined until verified (`paperflow intake`).
 3. Claims that reach the manuscript trace to sources or artifacts (`paperflow claim`).
 
-Use `assay status` / `assay check` for workspace health, and `paperflow status`
-for intake/claims health.
+`ai4s.yaml` selects the portable workflow pack and policy. Durable run events and
+validator receipts live under the roles declared in `paperflow.yaml`; machine-local
+locks and active-run pointers stay under ignored `.paperflow/local/`.
+
+Use `assay status` / `assay check` for Assay workspace health, `paperflow doctor`
+for read-only runtime diagnostics, and `paperflow status` for research status.

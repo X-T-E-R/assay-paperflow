@@ -12,13 +12,14 @@
     ".": "./dist/index.js"
   },
   "types": "./dist/index.d.ts",
-  "files": ["dist", "archetypes"],
+  "files": ["dist", "archetypes", "scripts", "skills"],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "test": "vitest run",
+    "test": "vitest run --maxWorkers=4 --minWorkers=1",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "ajv": "^8.20.0",
     "commander": "^12.1.0",
     "yaml": "^2.8.0"
   },

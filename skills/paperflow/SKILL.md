@@ -1,20 +1,20 @@
 ---
 name: paperflow
-description: "Set up and safeguard paper-direction research workspaces built on the Assay paperflow archetype. Use when the user asks to scaffold a research direction, quarantine or ingest an AI-generated package, record or verify claims against sources and artifacts, trace evidence for a figure or statement, resolve semantic path roles (bibliography, manuscript, figures), or check intake/claims health. Structure lifecycle (init, check, update, ADR, iteration) belongs to the assay CLI; writing, figures, and bibliography management belong to other skills."
+description: "Initialize, migrate, diagnose, and safeguard AI4S research workspaces built on the Assay paperflow archetype. Use for fresh Paperflow workspaces, preview-first legacy migration, runtime/provider health, AI-package quarantine, claims, evidence tracing, and semantic path roles. Assay remains the owner of .assay and workspace updates."
 metadata:
   short-description: Paper-direction research workspace guards
 ---
 
 # Paperflow
 
-Paperflow keeps a paper-direction research workspace honest. It is an Assay archetype plus a small integrity CLI — not a project manager and not a writing tool.
+Paperflow is the AI4S runtime entry point for an Assay-managed research workspace. It does not replace Assay's `.assay/` lifecycle or scientific authoring tools.
 
 ## Division of labor
 
 | Concern | Owner |
 | --- | --- |
-| Workspace structure, check, update, ADR, iteration, knowledge | `assay` CLI (assay-builder skill) |
-| AI-package quarantine, claims ledger, path roles | `paperflow` CLI (this skill) |
+| `.assay/`, workspace structure, check, update, ADR, iteration, knowledge | `assay` CLI (assay-builder skill) |
+| Fresh atomic init wrapper, migration, runtime, provider/evidence doctor, claims and intake | `paperflow` CLI (this skill) |
 | Writing, figures, bibliography, statistics | Other skills, via path roles |
 
 When a task is about workspace lifecycle, use the assay-builder skill. When it is about producing content (prose, figures, analyses), use the relevant domain skill and resolve locations through path roles.
@@ -31,14 +31,16 @@ If the CLI reports it is not built, build the repo once: `pnpm install && pnpm b
 
 ## Create a workspace
 
-Use the assay CLI with the `paperflow` archetype (installed to `~/.assay/archetypes/` by this repo's installer):
+Use Paperflow's fresh-only wrapper. It invokes the public Assay CLI in staging and publishes only an absent destination:
 
 ```bash
-assay init <dir> --name <name> --archetype paperflow
+paperflow init <dir> --name <name> --pack-root <ai4s-pack> --assay-cli <assay-or-assay.mjs>
 assay check --root <dir>
 ```
 
-This creates the Assay base plus `inbox/`, `sources/`, `evidence/`, `notes/`, `data/raw|processed/`, `code/`, `figures/`, `manuscript/`, and a `paperflow.yaml` with path roles at the root.
+Fresh init wires exact-pack providers that are currently discoverable as installed Agent Skills into the workspace-local `.agents/skills/` root. This is capability exposure only: it does not write a provider lock or claim that runtime conditions are satisfied. Pass repeatable `--skill-root <dir>` for explicit installed roots, or `--no-wire-skills` to opt out.
+
+For an existing Paperflow workspace without `ai4s.yaml` or runtime roles, preview first: `paperflow migrate --root <dir> --pack-root <ai4s-pack>`. Apply only after resolving every reported conflict: add `--apply`. Never use `init` to adopt an existing directory.
 
 ## Invariants (what to enforce, not when)
 
@@ -52,6 +54,12 @@ These are guards, not a workflow. Apply whichever one the current action touches
 ## Commands
 
 ```bash
+paperflow init <absent-dir> --name <name> --pack-root <pack> [--dry-run]
+paperflow skills wire --root <dir> --pack-root <pack> [--skill-root <dir>] [--apply] [--repair-managed]
+paperflow skills unwire --root <dir> [--apply]
+paperflow skills doctor --root <dir> --pack-root <pack> [--skill-root <dir>] [--json]
+paperflow migrate --root <dir> --pack-root <pack> [--dry-run|--apply]
+paperflow doctor --root <dir> --pack-root <pack> [--json]
 paperflow intake <zip-or-dir> [--label <label>]        # quarantine an AI package
 paperflow claim add "<text>" [--source <ref...>] [--artifact <ref...>] [--note <note>] [--meta key=value...]
 paperflow claim import <file.jsonl>                    # bulk import; see --help for the input contract
@@ -64,9 +72,11 @@ paperflow paths list | paths resolve <role>
 paperflow status [--json]                              # quarantined packages + claims counts
 ```
 
+Workspace skill commands are preview-first. Only `--apply` mutates links or the local ownership registry; `--repair-managed` is limited to registry-proven broken links. Doctor is read-only.
+
 `--meta` stores extension fields verbatim on the JSONL record (e.g. `verdict=partial confidence=medium integrity=pass`); they survive `link`/`update`/`verify` round-trips. `claim update` may replace the statement and merge extension fields, but rejects ledger-owned meta keys and duplicate statements. A real statement/meta change or a newly linked evidence path automatically resets `verified` to `unverified`; note-only updates and duplicate links do not. `verify --status unverified` remains available for invalidation caused outside those mutations. Evidence file paths always go through `--artifact`, not meta.
 
-All commands take `--root <dir>`; default root is discovered by walking up to the nearest `paperflow.yaml`.
+Workspace-scoped commands take `--root <dir>`; otherwise they discover the nearest `paperflow.yaml`. Fresh `init` takes its absent destination as a positional argument instead.
 
 ## Anti-rules
 
