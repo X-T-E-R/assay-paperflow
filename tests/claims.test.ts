@@ -1,4 +1,5 @@
-import { rm } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -84,6 +85,12 @@ describe("claims ledger", () => {
 
     const status = await collectStatus(root);
     expect(status.claims).toEqual({ total: 2, unverified: 1, verified: 1, rejected: 0 });
+    expect(status.runtime.diagnostics).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        code: "WORKSPACE_RUNTIME_UNSUPPORTED",
+        message: expect.stringContaining("paperflow init"),
+      }),
+    ]));
 
     const claims = await loadClaims(root);
     expect(claims[0]?.notes).toContain("checked against raw data");
@@ -197,6 +204,39 @@ describe("claims ledger", () => {
     ).rejects.toThrow(/reserved by the ledger/);
   });
 
+  it("rejects non-current locator values before publishing claim mutations", async () => {
+    const root = await workspace();
+    await expect(addClaim(root, {
+      claim: "Old locator",
+      meta: { locator: { schema: "locator-v0", row: 12 } },
+    })).rejects.toThrow(/current locator requires locator-v1/);
+    expect(await loadClaims(root)).toEqual([]);
+
+    const current = await addClaim(root, {
+      claim: "Current locator",
+      meta: { locator: { schema: "locator-v1", direct: [{ id: "value" }], derived: [] } },
+    });
+    await expect(updateClaim(root, current.id, {
+      meta: { locator: { schema: "locator-v0", row: 13 } },
+    })).rejects.toThrow(/current locator requires locator-v1/);
+    expect((await loadClaims(root))[0]?.locator).toMatchObject({ schema: "locator-v1" });
+  });
+
+  it("projects status read-only for an incomplete non-current workspace", async () => {
+    const root = await workspace();
+    await writeFile(path.join(root, "paperflow.yaml"), "project: NonCurrent\nroles: {}\n", "utf8");
+    const before = await readFile(path.join(root, "paperflow.yaml"));
+
+    const status = await collectStatus(root);
+
+    expect(status.claims).toEqual({ total: 0, unverified: 0, verified: 0, rejected: 0 });
+    expect(status.runtime.diagnostics).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: "CLAIMS_UNAVAILABLE" }),
+      expect.objectContaining({ code: "WORKSPACE_RUNTIME_UNSUPPORTED", message: expect.stringContaining("paperflow init") }),
+    ]));
+    expect(await readFile(path.join(root, "paperflow.yaml"))).toEqual(before);
+  });
+
   it("imports JSONL claims with ledger-assigned ids and skips duplicates", async () => {
     const root = await workspace();
     await addClaim(root, { claim: "Already here" });
@@ -208,9 +248,16 @@ describe("claims ledger", () => {
         verdict: "yes",
         confidence: "high",
         artifacts: ["results/metrics.csv"],
+        locator: { schema: "locator-v1", direct: [{ id: "direct-1" }], derived: [] },
       }),
       JSON.stringify({ claim: "Already here" }),
-      JSON.stringify({ claim: "Second new claim", status: "verified", sources: ["sources/a.pdf"] }),
+      JSON.stringify({
+        claim: "Second new claim",
+        status: "verified",
+        sources: ["sources/a.pdf"],
+        verification: { validator: "external", outcome: "pass" },
+        locator: { schema: "locator-v0", row: 12 },
+      }),
     ].join("\n");
 
     const result = await importClaims(root, jsonl);
@@ -218,6 +265,15 @@ describe("claims ledger", () => {
     expect(result.added[0]?.imported_id).toBe("C1");
     expect(result.added[0]?.verdict).toBe("yes");
     expect(result.added[0]?.artifacts).toEqual(["results/metrics.csv"]);
+    expect(result.added[0]?.locator).toMatchObject({ schema: "locator-v1" });
+    expect(result.added[1]).toMatchObject({
+      status: "unverified",
+      imported_status: "verified",
+      imported_verification: { validator: "external", outcome: "pass" },
+      imported_locator: { schema: "locator-v0", row: 12 },
+    });
+    expect(result.added[1]).not.toHaveProperty("verification");
+    expect(result.added[1]).not.toHaveProperty("locator");
     expect(result.skipped).toHaveLength(1);
     expect(result.skipped[0]?.duplicateOf).toBe("CLM-0001");
 
@@ -231,6 +287,15 @@ describe("claims ledger", () => {
     await expect(importClaims(root, JSON.stringify({ note: "no claim" }))).rejects.toThrow(
       /missing 'claim'/,
     );
+    await expect(importClaims(root, JSON.stringify({
+      claim: "Invalid current locator",
+      locator: {
+        schema: "locator-v1",
+        direct: [{ id: "duplicate" }],
+        derived: [{ id: "duplicate" }],
+      },
+    }))).rejects.toThrow(/duplicate locator ids/);
+    expect(await loadClaims(root)).toEqual([]);
   });
 
   it("renders claim list --format table via the CLI", async () => {

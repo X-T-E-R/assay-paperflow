@@ -63,7 +63,7 @@ export interface RunAuthorityRequest {
   readonly root: string;
   readonly run_id: string;
   readonly revision: Revision;
-  readonly purpose: "status" | "resume" | "context" | "manifest" | "mutation";
+  readonly purpose: "status" | "resume" | "context" | "mutation";
 }
 
 export interface WorkStartAuthorityRequest {
@@ -80,22 +80,10 @@ export type WorkStartAuthorityState =
   | { readonly status: "not-started" }
   | { readonly status: "started"; readonly view: WorkStartedView };
 
-export interface LegacyImportAuthorityRequest {
-  readonly root: string;
-  readonly source_file: string;
-  readonly pack: ExactWorkflowPackView;
-}
-
-export interface LegacyImportAuthority {
-  readonly receipts: readonly ReceiptAuthorityView[];
-  readonly current: Omit<RunAuthorityView, "receipts">;
-}
-
 /** Trusted injection seam owned by the evidence-gates integration milestone. */
 export interface RunAuthorityAdapter {
   readonly loadRunAuthority: (request: RunAuthorityRequest) => Promise<RunAuthorityView>;
   readonly loadWorkStartAuthority: (request: WorkStartAuthorityRequest) => Promise<WorkStartAuthorityState>;
-  readonly loadLegacyImportAuthority?: (request: LegacyImportAuthorityRequest) => Promise<LegacyImportAuthority>;
 }
 
 export function requireRunAuthorityAdapter(

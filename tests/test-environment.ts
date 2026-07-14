@@ -9,7 +9,6 @@ import { fileURLToPath } from "node:url";
 
 export interface PaperflowExternalTestEnvironment {
   readonly assayCli: string;
-  readonly dogfoodRoot: string;
   readonly integrityAuditRoot: string;
   readonly locatorSchemaPath: string;
   readonly workflowPackRoot: string;
@@ -102,20 +101,6 @@ function validateAssayCli(launcher: string): string | undefined {
   return undefined;
 }
 
-function validateDogfood(root: string): string | undefined {
-  if (!isDirectory(root)) return "expected a directory";
-  for (const sentinel of [
-    "paperflow.yaml",
-    "run-manifest.md",
-    ".assay/manifest.json",
-    "evidence/gate-tests/wrong-row-block.json",
-    "evidence/validator-receipts/S3-G3.json",
-  ]) {
-    if (!isFile(path.join(root, ...sentinel.split("/")))) return `missing ${sentinel}`;
-  }
-  return undefined;
-}
-
 const DEPENDENCIES: Record<ExternalDependency, DependencySpec> = {
   workflowPackRoot: {
     env: "PAPERFLOW_TEST_WORKFLOW_PACK_ROOT",
@@ -134,12 +119,6 @@ const DEPENDENCIES: Record<ExternalDependency, DependencySpec> = {
     expectedType: "file",
     targetName: "assay.mjs",
     validate: validateAssayCli,
-  },
-  dogfoodRoot: {
-    env: "PAPERFLOW_TEST_DOGFOOD_ROOT",
-    expectedType: "directory",
-    targetName: "run-manifest.md",
-    validate: validateDogfood,
   },
 };
 
@@ -238,7 +217,6 @@ export function resolvePaperflowTestEnvironment(
     locatorSchemaPath: path.join(workflowPackRoot, "schemas", "locator-v1.schema.json"),
     integrityAuditRoot: resolveTestDependency("integrityAuditRoot", options),
     assayCli: resolveTestDependency("assayCli", options),
-    dogfoodRoot: resolveTestDependency("dogfoodRoot", options),
   };
 }
 
@@ -246,7 +224,6 @@ export const testEnvironment = {
   workflowPackRoot: (): string => resolveTestDependency("workflowPackRoot"),
   integrityAuditRoot: (): string => resolveTestDependency("integrityAuditRoot"),
   assayCli: (): string => resolveTestDependency("assayCli"),
-  dogfoodRoot: (): string => resolveTestDependency("dogfoodRoot"),
   locatorSchemaPath: (): string => path.join(resolveTestDependency("workflowPackRoot"), "schemas", "locator-v1.schema.json"),
 };
 

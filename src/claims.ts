@@ -100,10 +100,9 @@ function serializeClaims(claims: readonly ClaimRecord[]): string {
 function locatorIds(record: ClaimRecord): readonly string[] {
   const locator = record.locator;
   if (locator === undefined) return [];
-  // Legacy locator shapes remain readable. The pack-owned validator diagnoses
-  // and rejects them for G3/G6; Paperflow validates identities only once the
-  // canonical schema marker is present.
-  if (!isRecord(locator) || locator.schema !== "locator-v1") return [];
+  if (!isRecord(locator) || locator.schema !== "locator-v1") {
+    throw new PaperflowError("INVALID_CLAIM", `${record.id} current locator requires locator-v1`);
+  }
   const direct = Array.isArray(locator.direct) ? locator.direct : [];
   const derived = Array.isArray(locator.derived) ? locator.derived : [];
   const ids: string[] = [];
@@ -258,10 +257,11 @@ export interface ImportClaimsResult {
 
 /**
  * Bulk-import claims from JSONL text (one claim object per line). Each object
- * needs `claim`; `status`, `sources`, `artifacts`, `notes` map to ledger fields
- * and every other key is kept as an extension field. Ids are always assigned
- * by the ledger; incoming ids land in `imported_id`. Lines whose claim text
- * matches an existing claim (case-insensitive) are skipped.
+ * needs `claim`; `sources`, `artifacts`, and `notes` map to ledger fields while
+ * every imported row starts unverified. Incoming verification state and
+ * provenance remain imported metadata, never current authority. Ids are always
+ * assigned by the ledger; incoming ids land in `imported_id`. Lines whose claim
+ * text matches an existing claim (case-insensitive) are skipped.
  */
 export async function importClaims(root: string, jsonl: string): Promise<ImportClaimsResult> {
   return withClaimsMutation(root, (claims) => {
@@ -295,8 +295,19 @@ export async function importClaims(root: string, jsonl: string): Promise<ImportC
     }
 
     // Ledger-owned fields are re-derived; everything else rides along as meta.
-    const { claim: _claim, status, sources, artifacts, notes, id, created_at, updated_at, ...rest } =
-      entry;
+    const {
+      claim: _claim,
+      status,
+      sources,
+      artifacts,
+      notes,
+      id,
+      created_at,
+      updated_at,
+      verification,
+      locator,
+      ...rest
+    } = entry;
     void _claim;
     void created_at;
     void updated_at;
@@ -304,14 +315,20 @@ export async function importClaims(root: string, jsonl: string): Promise<ImportC
     if (typeof id === "string" && id.trim() !== "") {
       meta.imported_id = id.trim();
     }
+    if ("status" in entry) meta.imported_status = status;
+    if ("verification" in entry) meta.imported_verification = verification;
+    if ("locator" in entry) {
+      if (isRecord(locator) && locator.schema === "locator-v1") meta.locator = locator;
+      else meta.imported_locator = locator;
+    }
     const record = buildClaim([...claims, ...added], {
       claim: text,
-      ...(status !== undefined ? { status: parseClaimStatus(String(status)) } : {}),
       ...(Array.isArray(sources) ? { sources: sources.map(String) } : {}),
       ...(Array.isArray(artifacts) ? { artifacts: artifacts.map(String) } : {}),
       ...(Array.isArray(notes) && notes.length > 0 ? { note: notes.map(String).join("; ") } : {}),
       meta,
     });
+    validateClaimIdentities([...claims, ...added, record]);
     added.push(record);
     seen.add(text.toLowerCase());
   }
@@ -481,7 +498,13 @@ async function withClaimsMutation<T>(
     const expected = await claimsLedgerFingerprint(root);
     const claims = validateClaimIdentities(await loadClaims(root));
     const mutation = await operation(claims);
-    if (mutation.write) await saveClaims(root, claims, expected);
+    if (mutation.write) {
+      // Validate the post-mutation ledger too. Current-schema locator and
+      // domain identities must fail before bytes are published, not on the
+      // next read after an add/update introduced an invalid extension value.
+      validateClaimIdentities(claims);
+      await saveClaims(root, claims, expected);
+    }
     return mutation.result;
   });
 }

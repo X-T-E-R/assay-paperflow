@@ -176,7 +176,7 @@ export async function freshInit(options: FreshInitOptions): Promise<FreshInitRes
   if (state !== "absent") {
     const paperflow = await pathState(path.join(destination, "paperflow.yaml"));
     const guidance = paperflow !== "absent"
-      ? "This is an existing Paperflow workspace; run 'paperflow migrate --dry-run' instead."
+      ? "Existing Paperflow directories are not adopted or modified; create a current-schema workspace at an absent destination with 'paperflow init'."
       : "Choose an absent destination; Paperflow never adopts or overwrites an existing path.";
     throw new PaperflowError("INIT_DESTINATION_EXISTS", `${destination} is ${state}. ${guidance}`);
   }

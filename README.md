@@ -5,7 +5,7 @@
 Paperflow turns an [Assay](https://github.com/X-T-E-R/assay) workspace into an AI4S research runtime. It ships:
 
 1. **An Assay archetype** (`paperflow`) — the directory shape and conventions for a research direction: inbox, sources, evidence, data, code, figures, manuscript.
-2. **A unified runtime CLI** (`paperflow`) — fresh initialization, preview-first migration, durable runs, provider and evidence diagnostics, AI-package quarantine, claims, and semantic path roles.
+2. **A unified runtime CLI** (`paperflow`) — fresh initialization, durable runs, provider and evidence diagnostics, AI-package quarantine, claims, and semantic path roles.
 
 Assay remains the owner of `.assay/` and workspace lifecycle. Paperflow calls the public Assay CLI for fresh initialization and owns only its portable runtime configuration and runtime records. Writing, figures, and bibliography tools continue to work through path roles instead of hard-coded paths.
 
@@ -17,7 +17,7 @@ Paperflow exists to keep three promises, and only these:
 2. **AI output is quarantined until verified.** `paperflow intake` puts AI-generated packages under `inbox/ai-packages/` with a safety manifest (sha256, binary policy, zip-slip protection, size limits). Nothing in quarantine counts as evidence.
 3. **Claims trace to evidence.** `paperflow claim` keeps a ledger (`evidence/claims.jsonl`) linking statements to sources and artifacts. A claim cannot be marked verified without at least one link.
 
-Research artifacts and project-owned configuration are not globally hash-inventoried. Exact fingerprints are limited to managed install copies, migration preimages/sources, and evidence receipts whose contracts require byte identity. There are no numbered research directories, mandatory metadata forms, or prescribed daily workflow.
+Research artifacts and project-owned configuration are not globally hash-inventoried. Exact fingerprints are limited to managed install copies and evidence receipts whose contracts require byte identity. There are no numbered research directories, mandatory metadata forms, or prescribed daily workflow.
 
 ## Quick start
 
@@ -30,7 +30,7 @@ node scripts/install.mjs --dry-run
 node scripts/install.mjs        # builds, then installs managed targets
 ```
 
-The installer records copied-content fingerprints and the canonical skill-link target in a machine-local registry. It changes only absent or clean installer-owned targets. Unknown, user-modified, and unmanaged targets are reported and left intact; `--force` does not adopt them. Use `--state-root`, `--skills-target`, and `--archetypes-target` for isolated or custom machine locations.
+The installer records copied-content fingerprints and the canonical skill-link target in a machine-local registry. It changes only absent or clean installer-owned targets. Unknown, user-modified, and unmanaged targets are reported and left intact. Use explicit `--repair-managed` only for registry-proven broken managed targets; use `--state-root`, `--skills-target`, and `--archetypes-target` for isolated or custom machine locations.
 
 Create a research workspace through Paperflow's atomic Assay wrapper:
 
@@ -92,8 +92,6 @@ paperflow init <absent-dir> --name <name> --pack-root <pack> [--assay-cli <path>
 paperflow skills wire --root <workspace> --pack-root <pack> [--skill-root <dir>] [--apply] [--repair-managed] [--json]
 paperflow skills unwire --root <workspace> [--apply] [--json]
 paperflow skills doctor --root <workspace> --pack-root <pack> [--skill-root <dir>] [--json]
-paperflow migrate --root <workspace> --pack-root <pack> [--dry-run]  # preview is default
-paperflow migrate --root <workspace> --pack-root <pack> --apply
 paperflow doctor --root <workspace> --pack-root <pack> [--json]
 paperflow intake <zip-or-dir> [--label <label>]   # quarantine an AI package
 paperflow claim add "<text>" [--source <ref...>] [--artifact <ref...>] [--meta key=value...]
@@ -109,9 +107,9 @@ paperflow status [--json]
 
 `skills wire` and `skills unwire` are plan-only unless `--apply` is present. They use the same machine-local ownership transaction as the installer: only absent or registry-proven clean targets are changed, and broken managed links require `--repair-managed`. `skills doctor` is read-only and reports both link ownership state and provider discovery without creating local state.
 
-Migration preserves existing research artifacts and the legacy `run-manifest.md` byte-for-byte. Preview reports exact config patches, consumed source/preimage fingerprints, protected roles, and any manual block. Apply is explicit, keeps config preimages and an incomplete retry journal, and imports legacy history only when the existing strict importer can prove it unambiguously. A malformed or under-evidenced manifest is reported instead of guessed. Legacy Markdown may use LF or CRLF (strict UTF-8); its raw bytes remain the source identity. When canonical v1 receipts are unavailable, `paperflow migrate --retain-legacy-history` explicitly adopts only portable config/runtime state and records `retained-not-imported`; the old manifest and receipts remain observations and create no run events.
+Paperflow supports current-schema workspaces created by `paperflow init`. Doctor and status inspect an incomplete or non-current directory read-only and direct the reader to initialize a new absent destination; Paperflow does not adopt or modify that directory in place.
 
-`--meta` writes extension fields (e.g. `verdict=partial confidence=medium`) verbatim onto the JSONL record; they pass through `link`/`update`/`verify` untouched unless explicitly replaced by `claim update`. Updates reject ledger-owned meta keys and duplicate statements. A real statement/meta change or a newly linked evidence path automatically resets `verified` to `unverified`; note-only updates and duplicate links do not. `verify --status unverified` handles invalidation caused outside those mutations. `claim import` takes JSONL — one object per line with a required `claim`; `status`/`sources`/`artifacts`/`notes` map to ledger fields, everything else is kept as extension fields, incoming `id` is preserved as `imported_id`, and duplicate claim texts are skipped.
+`--meta` writes extension fields (e.g. `verdict=partial confidence=medium`) verbatim onto the JSONL record; they pass through `link`/`update`/`verify` untouched unless explicitly replaced by `claim update`. Updates reject ledger-owned meta keys and duplicate statements. A real statement/meta change or a newly linked evidence path automatically resets `verified` to `unverified`; note-only updates and duplicate links do not. `verify --status unverified` handles invalidation caused outside those mutations. `claim import` takes JSONL — one object per line with a required `claim`. Every imported row starts `unverified`; incoming `status` becomes `imported_status`, incoming verification provenance becomes `imported_verification`, and a non-`locator-v1` locator becomes `imported_locator`. A current `locator-v1` value remains subject to normal locator identity validation. `sources`/`artifacts`/`notes` map to ledger fields, other keys remain extensions, incoming `id` is preserved as `imported_id`, and duplicate claim texts are skipped.
 
 Workspace-scoped commands accept `--root <dir>`; when it is omitted, Paperflow walks up from the current directory to the nearest `paperflow.yaml`. Fresh `init` instead takes its absent destination as a positional argument, and the machine installer remains a separate script.
 

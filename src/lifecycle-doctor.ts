@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 
 import { agentsCodexHostSnapshot, discoverProviders } from "./runtime/discovery.js";
 import type { DiscoveryEvidence, DoctorDiagnostic, PackProviderPlan } from "./runtime/types.js";
-import { findIncompleteMigrations } from "./migration.js";
 import {
   inspectWorkspaceSkillWiring,
   type InstalledSkillRoot,
@@ -132,16 +131,16 @@ export async function workspaceDoctorDiagnostics(rootInput: string): Promise<rea
     });
     if (!config.roles.runtime || !config.roles.validator_receipts || !runtimeConfigPresent) {
       diagnostics.push({
-        code: "WORKSPACE_LEGACY_CANDIDATE",
-        severity: "warning",
-        scope: "migration",
-        summary: runtimeConfigPresent ? "Paperflow runtime roles are missing" : "Portable AI4S runtime config is missing",
+        code: "WORKSPACE_RUNTIME_UNSUPPORTED",
+        severity: "error",
+        scope: "workspace",
+        summary: runtimeConfigPresent ? "Current Paperflow runtime roles are missing" : "Current portable AI4S runtime config is missing",
         evidence: {
           runtime: config.roles.runtime ?? null,
           validatorReceipts: config.roles.validator_receipts ?? null,
           ai4sConfig: runtimeConfigPresent ? "present" : "missing",
         },
-        remediation: "Run 'paperflow migrate --dry-run --pack-root <pack>' before applying.",
+        remediation: "Create a current-schema workspace at an absent destination with 'paperflow init'; this directory is read-only and will not be modified or adopted.",
       });
     }
   } catch (error) {
@@ -174,26 +173,6 @@ export async function workspaceDoctorDiagnostics(rootInput: string): Promise<rea
       });
     }
   } catch { /* The runtime config check reports missing/invalid ai4s.yaml. */ }
-  try {
-    for (const migration of await findIncompleteMigrations(root)) {
-      diagnostics.push({
-        code: "MIGRATION_INCOMPLETE",
-        severity: "error",
-        scope: "migration",
-        summary: `Migration ${migration.migrationId} is incomplete`,
-        evidence: { journalFile: migration.journalFile, lastError: migration.lastError ?? null },
-        remediation: "Retry the same migration apply; Paperflow will recheck exact preimages and staged outputs.",
-      });
-    }
-  } catch (error) {
-    diagnostics.push({
-      code: "MIGRATION_JOURNAL_INVALID",
-      severity: "error",
-      scope: "migration",
-      summary: error instanceof Error ? error.message : String(error),
-      evidence: {},
-    });
-  }
   return diagnostics;
 }
 

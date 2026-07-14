@@ -20,7 +20,6 @@ import {
 import { PaperflowError } from "./errors.js";
 import { intakePackage } from "./intake.js";
 import { workspaceSkillDoctor } from "./lifecycle-doctor.js";
-import { applyMigration, planMigration, resumeIncompleteMigration } from "./migration.js";
 import { loadRuntimeConfig } from "./runtime/config.js";
 import {
   discoverProviders,
@@ -53,7 +52,6 @@ import {
   loadInjectedWorkStartAuthority,
   type RunAuthorityAdapter,
 } from "./runtime/run-evaluator.js";
-import { applyLegacyManifest, previewLegacyManifest, renderManifestProjection, writeManifestProjection } from "./runtime/legacy-manifest.js";
 import { createEvidenceRunAuthorityAdapter } from "./runtime/receipts.js";
 import type { DiscoveryContext, HostCapabilitySnapshot, ResolutionPlan } from "./runtime/types.js";
 import { collectStatus } from "./status.js";
@@ -376,37 +374,6 @@ function buildProgram(state: ProgramState, integrations: CliRuntimeAdapters): Co
     });
 
   program
-    .command("migrate")
-    .description("Preview or explicitly apply a bounded Paperflow runtime migration")
-    .requiredOption("--pack-root <dir>", "exact installed AI4S workflow pack root")
-    .option("--root <dir>", "Paperflow workspace root", process.cwd())
-    .option("--dry-run", "explicit preview alias (preview is the default)")
-    .option("--apply", "apply the validated plan")
-    .option("--retain-legacy-history", "adopt config while retaining noncanonical legacy history as observation only")
-    .option("--json", "output JSON")
-    .action(async (options: { packRoot: string; root: string; dryRun?: boolean; apply?: boolean; retainLegacyHistory?: boolean; json?: boolean }) => {
-      if (options.apply && options.dryRun) throw new PaperflowError("MIGRATION_CONFLICT", "Choose either --apply or --dry-run");
-      const root = path.resolve(options.root);
-      if (options.apply) {
-        const resumed = await resumeIncompleteMigration(root, options.packRoot);
-        if (resumed) {
-          console.log(JSON.stringify({ state: "resumed", ...resumed }, null, 2));
-          return;
-        }
-      }
-      const plan = await planMigration(root, options.packRoot, {
-        ...(options.retainLegacyHistory ? { retainLegacyHistory: true } : {}),
-      });
-      if (!options.apply) {
-        console.log(JSON.stringify(plan, null, 2));
-        state.exitCode = plan.conflicts.length > 0 ? 1 : 0;
-        return;
-      }
-      const result = await applyMigration(plan);
-      console.log(JSON.stringify({ state: "applied", ...result }, null, 2));
-    });
-
-  program
     .command("intake")
     .description("Quarantine an AI-generated package (zip or directory) under inbox/ai-packages")
     .argument("<source>", "path to a .zip archive or a directory")
@@ -470,8 +437,10 @@ function buildProgram(state: ProgramState, integrations: CliRuntimeAdapters): Co
     .command("import")
     .description(
       "Bulk-import claims from a JSONL file: one JSON object per line with a required " +
-        "'claim' string; optional 'status', 'sources', 'artifacts', 'notes' map to ledger " +
-        "fields and any other key is kept as an extension field (verdict, confidence, ...). " +
+        "'claim' string. Every row is stored unverified; incoming status, verification, " +
+        "and non-locator-v1 locator values are preserved only as imported metadata. " +
+        "Optional 'sources', 'artifacts', and 'notes' map to ledger fields; other keys " +
+        "remain extension fields (verdict, confidence, ...). " +
         "Ids are assigned by the ledger (an incoming 'id' is preserved as 'imported_id'); " +
         "lines whose claim text matches an existing claim are skipped. Markdown tables are " +
         "not parsed - convert them to JSONL first.",
@@ -869,39 +838,6 @@ function buildProgram(state: ProgramState, integrations: CliRuntimeAdapters): Co
     console.log(JSON.stringify(value));
   });
 
-  const manifest = program.command("manifest").description("Preview/import legacy manifests or render managed projections");
-  manifest.command("preview-import")
-    .argument("<file>").requiredOption("--pack-root <dir>").option("--root <dir>", "workspace root")
-    .action(async (file: string, options: RootOption & { packRoot: string }) => {
-      const root = await workspaceRoot(options);
-      const pack = await loadExactWorkflowPack(options.packRoot);
-      const legacyAuthority = integrations.runAuthority?.loadLegacyImportAuthority
-        ? await integrations.runAuthority.loadLegacyImportAuthority({ root, source_file: path.resolve(file), pack })
-        : undefined;
-      console.log(JSON.stringify(await previewLegacyManifest(root, file, pack, legacyAuthority?.receipts ?? []), null, 2));
-    });
-  manifest.command("apply-import")
-    .argument("<file>").requiredOption("--pack-root <dir>").option("--root <dir>", "workspace root")
-    .action(async (file: string, options: RootOption & { packRoot: string }) => {
-      const root = await workspaceRoot(options);
-      const pack = await loadExactWorkflowPack(options.packRoot);
-      const loadAuthority = integrations.runAuthority?.loadLegacyImportAuthority;
-      if (!loadAuthority) throw new PaperflowError("EVIDENCE_STALE", "Legacy apply requires the injected evidence-owned import authority adapter");
-      const authority = await loadAuthority({ root, source_file: path.resolve(file), pack });
-      console.log(JSON.stringify(await applyLegacyManifest(root, file, pack, authority.receipts, authority.current), null, 2));
-    });
-  manifest.command("render")
-    .option("--run <id>").option("--output <file>").option("--root <dir>", "workspace root")
-    .action(async (options: RootOption & { run?: string; output?: string }) => {
-      const root = await workspaceRoot(options);
-      if (options.output) {
-        await writeManifestProjection(root, path.resolve(options.output), options.run, integrations.runAuthority);
-        console.log(path.resolve(options.output));
-      } else {
-        process.stdout.write(await renderManifestProjection(root, options.run, integrations.runAuthority));
-      }
-    });
-
   const providers = program
     .command("providers")
     .description("Inspect and explicitly resolve pack-declared local providers");
@@ -1025,7 +961,7 @@ function buildProgram(state: ProgramState, integrations: CliRuntimeAdapters): Co
 
   program
     .command("doctor")
-    .description("Read-only install, workspace, migration, and provider diagnostics")
+    .description("Read-only install, current-workspace, and provider diagnostics")
     .requiredOption("--pack-root <dir>", "explicit installed workflow pack root")
     .option("--slot <id...>", "explicit slot ids for applicability checks")
     .option("--capability <id...>", "explicit capability ids for applicability checks")

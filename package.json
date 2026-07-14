@@ -14,7 +14,7 @@
   "types": "./dist/index.d.ts",
   "files": ["dist", "archetypes", "scripts", "skills"],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "test": "vitest run --maxWorkers=4 --minWorkers=1",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

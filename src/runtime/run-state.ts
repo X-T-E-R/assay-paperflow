@@ -296,7 +296,6 @@ export function reduceRun(
       format: created.data.format,
       context_profile_id: created.data.context_profile_id,
       initial_stage_id: created.data.initial_stage_id,
-      ...(created.data.source ? { source: created.data.source } : {}),
       ...(created.data.predecessor_run_id ? { predecessor_run_id: created.data.predecessor_run_id } : {}),
     },
     ...(current ? { current } : {}),
@@ -422,7 +421,6 @@ function createEvent(
       context_profile_id: input.context_profile_id,
       initial_stage_id: input.initial_stage_id,
       pack: pack.pinned,
-      ...(input.source ? { source: input.source } : {}),
       ...(input.predecessor_run_id ? { predecessor_run_id: input.predecessor_run_id } : {}),
     },
   };
@@ -464,7 +462,7 @@ export async function publishRunJournal(
   const targetDirectory = path.dirname(file);
   if (await exists(targetDirectory)) {
     if (options.idempotent && (await readFile(file)).equals(bytes)) return { history, idempotent: true };
-    throw new PaperflowError("MIGRATION_CONFLICT", `Run already exists with a different journal: ${runId}`);
+    throw new PaperflowError("STATE_CONFLICT", `Run already exists with a different current journal: ${runId}`);
   }
   await mkdir(path.dirname(targetDirectory), { recursive: true });
   const staging = path.join(path.dirname(targetDirectory), `.run.${randomUUID()}.tmp`);
@@ -480,7 +478,7 @@ export async function publishRunJournal(
     await rm(staging, { recursive: true, force: true }).catch(() => undefined);
     if (options.idempotent && await exists(file)) {
       if ((await readFile(file)).equals(bytes)) return { history, idempotent: true };
-      throw new PaperflowError("MIGRATION_CONFLICT", `Run already exists with a different journal: ${runId}`);
+      throw new PaperflowError("STATE_CONFLICT", `Run already exists with a different current journal: ${runId}`);
     }
     throw error;
   }

@@ -77,6 +77,26 @@ describe("managed installer", () => {
     expect(await readdirOrEmpty(root)).toEqual([]);
   });
 
+  it("rejects the removed compatibility alias", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "paperflow-install-removed-alias-"));
+    roots.push(root);
+    const result = await new Promise<{ code: number | null; output: string }>((resolvePromise, reject) => {
+      const child = spawn(process.execPath, [
+        path.join(repoRoot, "scripts", "install.mjs"),
+        "--force",
+        "--dry-run",
+        "--no-build",
+      ], { windowsHide: true });
+      let output = "";
+      child.stdout.on("data", (chunk) => { output += String(chunk); });
+      child.stderr.on("data", (chunk) => { output += String(chunk); });
+      child.once("error", reject);
+      child.once("exit", (code) => resolvePromise({ code, output }));
+    });
+    expect(result.code).toBe(1);
+    expect(result.output).toContain("unknown argument");
+  });
+
   it("plans without writes and applies idempotently with registry committed last", async () => {
     const options = await fixture();
     const managed = await engine();
@@ -127,7 +147,7 @@ describe("managed installer", () => {
     expect(await readFile(treeBackup as string)).toEqual(prior);
   });
 
-  it("never replaces unmanaged or modified managed targets under generic force", async () => {
+  it("never replaces unmanaged or modified targets during explicit managed repair", async () => {
     const options = await fixture();
     const managed = await engine();
     await mkdir(path.join(options.skillsTarget, "paperflow"), { recursive: true });

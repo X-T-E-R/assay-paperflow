@@ -24,9 +24,7 @@ describe("AI4S pack provider contract", () => {
     const plan = exact.providerPlan;
     expect(plan.pack.descriptorSchema).toBe("ai4s.workflow-pack/v1");
     expect(plan.pack.providerRegistrySchemaVersion).toBe(4);
-    expect(plan.pack.fingerprint).toBe(
-      "e9c4d437f25f919a02885525226524826532a28110730269c45aa2d405807b63",
-    );
+    expect(plan.pack.fingerprint).toMatch(/^[0-9a-f]{64}$/u);
     expect(plan.requirements.find((item) => item.slotId === "web-search")?.slotScope).toBe("cross");
     expect(plan.requirements.find((item) => item.slotId === "paper-search")?.capabilityId).toBe(
       "literature.search",

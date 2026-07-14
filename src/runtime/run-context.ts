@@ -150,7 +150,7 @@ export async function evaluateSelectedRun(
   root: string,
   explicitRunId: string | undefined,
   adapter: RunAuthorityAdapter | undefined,
-  purpose: "status" | "resume" | "context" | "manifest",
+  purpose: "status" | "resume" | "context",
   repository: ExactPackRepository = createExactPackRepository(root),
 ): Promise<EvaluatedRunState> {
   const selection = await resolveRunSelection(root, explicitRunId, true);

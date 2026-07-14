@@ -69,7 +69,7 @@ describe("run journal mutation and reducer", () => {
         initial_stage_id: "S6",
       });
       const entered = await mutateRun(root, created.run_id, created.history.revision, {
-        kind: "stage.entered", actor: "migration", data: { stage_id: "S6", capability_ids: [], route: { kind: "initial" } },
+        kind: "stage.entered", actor: "runtime", data: { stage_id: "S6", capability_ids: [], route: { kind: "initial" } },
       });
       const receiptRef = { path: "evidence/validator-receipts/S6-G6-fail.json", sha256: "a".repeat(64) };
       const receipt: ReceiptAuthorityView = {

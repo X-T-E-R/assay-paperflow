@@ -34,32 +34,40 @@ describe("lifecycle doctor", () => {
     expect(await readFile(path.join(root, "targets", "skills", "paperflow", "user.txt"), "utf8")).toBe("user bytes");
   });
 
-  it("classifies a legacy workspace read-only", async () => {
+  it("reports a non-current workspace as a read-only error", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "paperflow-doctor-workspace-"));
     roots.push(root);
-    await writeFile(path.join(root, "paperflow.yaml"), "project: Legacy\nroles:\n  claims_ledger: evidence/claims.jsonl\n");
+    await writeFile(path.join(root, "paperflow.yaml"), "project: NonCurrent\nroles:\n  claims_ledger: evidence/claims.jsonl\n");
     const before = await readFile(path.join(root, "paperflow.yaml"));
     const diagnostics = await workspaceDoctorDiagnostics(root);
     expect(diagnostics).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: "WORKSPACE_LEGACY_CANDIDATE", scope: "migration" }),
+      expect.objectContaining({
+        code: "WORKSPACE_RUNTIME_UNSUPPORTED",
+        scope: "workspace",
+        severity: "error",
+        remediation: expect.stringContaining("paperflow init"),
+      }),
       expect.objectContaining({ code: "ASSAY_WORKSPACE_MISSING" }),
     ]));
     expect(await readFile(path.join(root, "paperflow.yaml"))).toEqual(before);
+    await expect(readFile(path.join(root, "ai4s.yaml"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("routes a workspace with runtime roles but no ai4s config to migration", async () => {
+  it("reports missing ai4s config without modifying the workspace", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "paperflow-doctor-runtime-config-"));
     roots.push(root);
     await writeFile(
       path.join(root, "paperflow.yaml"),
-      "project: Legacy\nroles:\n  runtime: evidence/runtime\n  validator_receipts: evidence/audit/receipts\n",
+      "project: NonCurrent\nroles:\n  runtime: evidence/runtime\n  validator_receipts: evidence/audit/receipts\n",
     );
     const diagnostics = await workspaceDoctorDiagnostics(root);
     expect(diagnostics).toEqual(expect.arrayContaining([
       expect.objectContaining({
-        code: "WORKSPACE_LEGACY_CANDIDATE",
-        summary: "Portable AI4S runtime config is missing",
+        code: "WORKSPACE_RUNTIME_UNSUPPORTED",
+        severity: "error",
+        summary: "Current portable AI4S runtime config is missing",
       }),
     ]));
+    await expect(readFile(path.join(root, "ai4s.yaml"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

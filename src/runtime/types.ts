@@ -356,7 +356,7 @@ export interface ProviderLockSlot {
 export interface DoctorDiagnostic {
   readonly code: string;
   readonly severity: "info" | "warning" | "error";
-  readonly scope: "pack" | "config" | "discovery" | "provider" | "runtime" | "lock" | "install" | "workspace" | "migration";
+  readonly scope: "pack" | "config" | "discovery" | "provider" | "runtime" | "lock" | "install" | "workspace";
   readonly slotId?: SlotId;
   readonly capabilityId?: CapabilityId;
   readonly providerId?: ProviderId;

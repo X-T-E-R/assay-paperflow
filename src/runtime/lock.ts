@@ -664,7 +664,7 @@ function validateReboundGrant(
     !/^S[0-9]+$/u.test(grant.stage_id) ||
     !Number.isInteger(grant.round) ||
     grant.round < 1 ||
-    !/^(?:run-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|legacy-[0-9a-f]{24})$/u.test(grant.run_id) ||
+    !/^run-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(grant.run_id) ||
     !/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+$/u.test(grant.capability_id) ||
     !isRecord(grant.started_work_receipt) ||
     Object.keys(grant.started_work_receipt).some((key) => !["path", "sha256"].includes(key)) ||

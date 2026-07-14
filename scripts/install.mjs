@@ -14,9 +14,6 @@ const HELP = `paperflow managed installer
   node scripts/install.mjs [--skills-target <dir>] [--archetypes-target <dir>]
                            [--state-root <dir>] [--dry-run] [--no-build]
                            [--repair-managed] [--conflict skip|replace-managed]
-
-Unknown, unmanaged, and modified targets are never replaced by --force.
---force is retained only as an alias for --repair-managed.
 `;
 
 function parseArgs(argv) {
@@ -46,8 +43,6 @@ function parseArgs(argv) {
       const next = argv[++index];
       if (!["skip", "replace-managed"].includes(next)) throw new Error("--conflict must be skip or replace-managed");
       options.conflict = next;
-    } else if (arg === "--force") {
-      options.repairManaged = true;
     } else if (arg === "--help" || arg === "-h") options.help = true;
     else throw new Error(`unknown argument: ${arg}`);
   }

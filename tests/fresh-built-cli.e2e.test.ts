@@ -53,6 +53,10 @@ describe.sequential("fresh built-CLI vertical", () => {
     await mkdir(installedSkills, { recursive: true });
     await cp(INTEGRITY_AUDIT_ROOT, path.join(installedSkills, "integrity-audit"), { recursive: true });
 
+    const help = await runCli(["--help"], env);
+    expect(help, help.stderr).toMatchObject({ code: 0, stderr: "" });
+    expect(help.stdout).not.toMatch(/^\s+(?:migrate|manifest)\b/mu);
+
     const initialized = await runCli([
       "init", project, "--name", "Fresh Vertical", "--pack-root", PACK_ROOT, "--assay-cli", ASSAY_CLI,
       "--skill-root", installedSkills,

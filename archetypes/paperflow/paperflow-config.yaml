@@ -30,4 +30,3 @@ roles:
   package: manuscript/package
   narrative_arc: notes/narrative-arc.md
   review: review
-  run_manifest: run-manifest.md

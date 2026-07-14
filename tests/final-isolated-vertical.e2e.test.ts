@@ -399,14 +399,6 @@ describe.sequential("final isolated built-CLI G3 vertical", () => {
     });
     expect(resumeView).not.toHaveProperty("stage");
 
-    const manifest = await runBuiltCli(cli, [
-      "manifest", "render", "--root", project, "--run", createdView.run_id,
-    ], env);
-    expect(manifest, manifest.stderr).toMatchObject({ code: 0, stderr: "" });
-    expect(manifest.stdout).toContain(`- Run ID: ${createdView.run_id}`);
-    expect(manifest.stdout).toContain(`- Revision: ${completedView.revision.seq}/${completedView.revision.event_id}`);
-    expect(manifest.stdout).toContain(`| S3 | 1 | done | pass | ${evidence.ref.path} |`);
-
     const context = await runBuiltCli(cli, [
       "context", "--root", project, "--run", createdView.run_id, "--max-bytes", "4096", "--json",
     ], env);

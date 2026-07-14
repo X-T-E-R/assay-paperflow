@@ -64,7 +64,16 @@ export async function collectStatus(
     // Role missing or directory absent; report zero packages.
   }
 
-  const claims = await loadClaims(root);
+  let claims: Awaited<ReturnType<typeof loadClaims>> = [];
+  const diagnostics: { code: string; message: string }[] = [];
+  try {
+    claims = await loadClaims(root);
+  } catch (error) {
+    diagnostics.push({
+      code: "CLAIMS_UNAVAILABLE",
+      message: `Claims ledger is unavailable in this read-only status projection. ${error instanceof Error ? error.message : String(error)}`,
+    });
+  }
   let selection: Awaited<ReturnType<typeof resolveRunSelection>>;
   try {
     selection = await resolveRunSelection(root, options.runId, false);
@@ -77,16 +86,22 @@ export async function collectStatus(
   }
   let ids: readonly string[] = [];
   const summaries: RunSummary[] = [];
-  const diagnostics = [...selection.diagnostics];
+  diagnostics.push(...selection.diagnostics);
   try {
     const config = await loadConfig(root);
     if (!config.roles.runtime || !config.roles.validator_receipts) {
-      diagnostics.push({ code: "LEGACY_MIGRATION_REQUIRED", message: "Runtime roles are missing; preview 'paperflow migrate --dry-run --pack-root <pack>'." });
+      diagnostics.push({
+        code: "WORKSPACE_RUNTIME_UNSUPPORTED",
+        message: "Current runtime roles are missing. This workspace is read-only; create a current-schema workspace at an absent destination with 'paperflow init'.",
+      });
     } else {
       await loadRuntimeConfig(root);
     }
   } catch (error) {
-    diagnostics.push({ code: "LEGACY_MIGRATION_REQUIRED", message: `AI4S runtime config is unavailable; preview migration. ${error instanceof Error ? error.message : String(error)}` });
+    diagnostics.push({
+      code: "WORKSPACE_RUNTIME_UNSUPPORTED",
+      message: `Current AI4S runtime config is unavailable. This workspace is read-only; create a current-schema workspace at an absent destination with 'paperflow init'. ${error instanceof Error ? error.message : String(error)}`,
+    });
   }
   try {
     ids = await listRunIds(root);

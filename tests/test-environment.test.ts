@@ -29,7 +29,6 @@ async function write(root: string, relative: string, content = "fixture\n"): Pro
 async function unrelatedTopology(): Promise<{
   anchorUrl: string;
   assayCli: string;
-  dogfoodRoot: string;
   integrityAuditRoot: string;
   workflowPackRoot: string;
 }> {
@@ -54,19 +53,9 @@ async function unrelatedTopology(): Promise<{
   await write(assayRoot, "packages/assay-cli/dist/cli.js");
   const assayCli = await write(assayRoot, "skills/assay-builder/scripts/assay.mjs");
 
-  const dogfoodRoot = path.join(root, "retained-corpus", randomUUID(), "project");
-  for (const sentinel of [
-    "paperflow.yaml",
-    "run-manifest.md",
-    ".assay/manifest.json",
-    "evidence/gate-tests/wrong-row-block.json",
-    "evidence/validator-receipts/S3-G3.json",
-  ]) await write(dogfoodRoot, sentinel);
-
   return {
     anchorUrl: pathToFileURL(anchor).href,
     assayCli,
-    dogfoodRoot,
     integrityAuditRoot,
     workflowPackRoot,
   };
@@ -78,7 +67,6 @@ describe("centralized Paperflow test environment", () => {
     const resolved = resolvePaperflowTestEnvironment({ anchorUrl: expected.anchorUrl, env: {} });
     expect(resolved).toEqual({
       assayCli: expected.assayCli,
-      dogfoodRoot: expected.dogfoodRoot,
       integrityAuditRoot: expected.integrityAuditRoot,
       locatorSchemaPath: path.join(expected.workflowPackRoot, "schemas", "locator-v1.schema.json"),
       workflowPackRoot: expected.workflowPackRoot,
@@ -114,7 +102,6 @@ describe("centralized Paperflow test environment", () => {
       anchorUrl: relocatedAnchor,
       env: {
         PAPERFLOW_TEST_ASSAY_CLI: real.assayCli,
-        PAPERFLOW_TEST_DOGFOOD_ROOT: real.dogfoodRoot,
         PAPERFLOW_TEST_INTEGRITY_AUDIT_ROOT: real.integrityAuditRoot,
         PAPERFLOW_TEST_WORKFLOW_PACK_ROOT: real.workflowPackRoot,
       },

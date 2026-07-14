@@ -70,10 +70,12 @@ describe("strict run event codec", () => {
     }
   });
 
-  it("rejects unknown fields and unsafe persisted refs", () => {
+  it("rejects unknown run-created fields and unsupported prerelease identities", () => {
     expect(() => decodeRunEvent({ ...created(), extra: true })).toThrow(PaperflowError);
     const event = created();
     expect(() => decodeRunEvent({ ...event, data: { ...event.data, source: { path: "../outside", sha256: "a".repeat(64) } } })).toThrow(PaperflowError);
+    expect(() => decodeRunEvent({ ...event, run_id: `legacy-${"a".repeat(24)}` })).toThrow(PaperflowError);
+    expect(() => decodeRunEvent({ ...event, actor: "migration" })).toThrow(PaperflowError);
   });
 
   it("uses the stable run-id error outside event decoding", () => {

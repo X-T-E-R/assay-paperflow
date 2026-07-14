@@ -18,7 +18,7 @@ export const RUN_EVENT_KINDS = [
 ] as const;
 
 export type RunEventKind = (typeof RUN_EVENT_KINDS)[number];
-export type RunActor = "user" | "agent" | "runtime" | "migration";
+export type RunActor = "user" | "agent" | "runtime";
 
 export interface HashedRef {
   readonly path: string;
@@ -57,7 +57,6 @@ export interface RunCreatedData {
   readonly context_profile_id: string;
   readonly initial_stage_id: StageId;
   readonly pack: PinnedRunPackRef;
-  readonly source?: HashedRef;
   readonly predecessor_run_id?: string;
 }
 
@@ -141,7 +140,7 @@ export const RUN_JOURNAL_LIMITS = {
   maxArrayItems: 64,
 } as const;
 
-const RUN_ID = /^(?:run-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|legacy-[0-9a-f]{24})$/u;
+const RUN_ID = /^run-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const EVENT_ID = /^evt-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const STAGE_ID = /^S[0-9]+$/u;
 const PORTABLE_ID = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u;
@@ -277,7 +276,7 @@ function decodeData(kind: RunEventKind, value: unknown): RunEventDataMap[RunEven
   if (!isRecord(value)) invalid(`${kind}.data must be an object`);
   switch (kind) {
     case "run.created": {
-      optionalKeys(value, ["goal", "deliverable", "venue", "language", "format", "context_profile_id", "initial_stage_id", "pack"], ["source", "predecessor_run_id"], "data");
+      optionalKeys(value, ["goal", "deliverable", "venue", "language", "format", "context_profile_id", "initial_stage_id", "pack"], ["predecessor_run_id"], "data");
       if (!isRecord(value.pack)) invalid("data.pack must be an object");
       exactKeys(value.pack, ["id", "version", "closure_fingerprint"], "data.pack");
       const data: RunCreatedData = {
@@ -293,7 +292,6 @@ function decodeData(kind: RunEventKind, value: unknown): RunEventDataMap[RunEven
           version: boundedString(value.pack.version, "data.pack.version"),
           closure_fingerprint: boundedString(value.pack.closure_fingerprint, "data.pack.closure_fingerprint", HASH),
         },
-        ...(value.source === undefined ? {} : { source: hashedRef(value.source, "data.source") }),
         ...(value.predecessor_run_id === undefined ? {} : { predecessor_run_id: boundedString(value.predecessor_run_id, "data.predecessor_run_id", RUN_ID) }),
       };
       return data;
@@ -343,7 +341,7 @@ export function decodeRunEvent(value: unknown): RunEventV1 {
   assertEventId(value.event_id);
   const kind = boundedString(value.kind, "kind") as RunEventKind;
   if (!(RUN_EVENT_KINDS as readonly string[]).includes(kind)) invalid(`Unsupported run event kind: ${kind}`);
-  if (!(["user", "agent", "runtime", "migration"] as const).includes(value.actor as RunActor)) invalid("Invalid run event actor");
+  if (!(["user", "agent", "runtime"] as const).includes(value.actor as RunActor)) invalid("Invalid run event actor");
   return {
     schema: RUN_EVENT_SCHEMA,
     run_id: value.run_id,
