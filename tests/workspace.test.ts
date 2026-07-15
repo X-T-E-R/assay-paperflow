@@ -44,6 +44,9 @@ describe("workspace discovery and roles", () => {
     expect(await resolveRole(root, "source_ledger")).toBe(
       path.resolve(root, "sources", "literature", "source-ledger.jsonl"),
     );
+    expect(await resolveRole(root, "search_runs")).toBe(
+      path.resolve(root, "sources", "search", "runs"),
+    );
     expect(await resolveRole(root, "plan_snapshot")).toBe(
       path.resolve(root, "evidence", "experiment-plan.freeze.json"),
     );

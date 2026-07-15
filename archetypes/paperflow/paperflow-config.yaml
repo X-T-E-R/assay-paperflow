@@ -10,6 +10,7 @@ roles:
   bibliography: sources/references.bib
   literature: sources/literature
   source_ledger: sources/literature/source-ledger.jsonl
+  search_runs: sources/search/runs
   evidence: evidence
   claims_ledger: evidence/claims.jsonl
   claims_view: evidence/claims.md

@@ -19,6 +19,7 @@ export * from "./runtime/run-lock.js";
 export * from "./runtime/run-state.js";
 export * from "./runtime/types.js";
 export * from "./runtime/validator.js";
+export * from "./search-runs.js";
 export * from "./status.js";
 export * from "./util.js";
 export * from "./workspace.js";

@@ -10,6 +10,7 @@ writing, figures, and bibliography tools plug in through the path roles in
 | --- | --- |
 | `inbox/` | Unverified input. AI packages are quarantined under `inbox/ai-packages/`. |
 | `sources/` | Literature and external evidence. Bibliography home by default. |
+| `sources/search/runs/` | Project-context Paper Search durable runs, read directly by Paperflow. |
 | `evidence/` | Claims ledger and verification notes (`paperflow claim ...`). |
 | `notes/` | Working notes and synthesis. |
 | `data/` | `raw/` stays raw; derived work goes to `processed/`. |
@@ -27,6 +28,11 @@ Integrity invariants:
 `ai4s.yaml` selects the portable workflow pack and policy. Durable run events and
 validator receipts live under the roles declared in `paperflow.yaml`; machine-local
 locks and active-run pointers stay under ignored `.paperflow/local/`.
+
+The root `paper-search.toml` declares this workspace as a Paper Search context.
+Searches launched anywhere below the workspace write one durable run under the
+`search_runs` role. Use `paperflow search history`, `show`, or `candidates` to
+read that mounted history without copying or importing it.
 
 Use `assay status` / `assay check` for Assay workspace health, `paperflow doctor`
 for read-only runtime diagnostics, and `paperflow status` for research status.

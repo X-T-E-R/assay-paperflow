@@ -16,3 +16,9 @@ find this location through the `sources` and `bibliography` roles in
 AI4S literature stages use `literature` for the reader-facing review/reading
 notes and `source_ledger` for the generated source-verification JSONL. The
 ledger is workflow evidence, not prose to paste into a manuscript.
+
+`search_runs` points to `sources/search/runs`. Paper Search discovers the root
+`paper-search.toml` from nested directories and writes each full durable run
+there once. Paperflow reads those mounted runs directly; no per-search import is
+needed. Search hits remain unreviewed candidates and do not modify the
+bibliography or become verified evidence automatically.

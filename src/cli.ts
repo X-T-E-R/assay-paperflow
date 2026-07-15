@@ -54,6 +54,15 @@ import {
 } from "./runtime/run-evaluator.js";
 import { createEvidenceRunAuthorityAdapter } from "./runtime/receipts.js";
 import type { DiscoveryContext, HostCapabilitySnapshot, ResolutionPlan } from "./runtime/types.js";
+import { isRecord } from "./runtime/internal.js";
+import {
+  backfillPaperSearchRun,
+  inspectPaperSearchRun,
+  listMountedPaperSearchRuns,
+  loadPaperSearchValue,
+  readMountedPaperSearchRun,
+  type SearchRunInspection,
+} from "./search-runs.js";
 import { collectStatus } from "./status.js";
 import {
   applyWorkspaceSkillUnwire,
@@ -259,6 +268,15 @@ function renderClaimsTable(claims: readonly ClaimRecord[]): string {
   );
 }
 
+function renderSearchInspection(inspection: SearchRunInspection): string {
+  const header = `Paper Search ${inspection.source.tool}: ${inspection.count} candidate${inspection.count === 1 ? "" : "s"}`;
+  const candidates = inspection.candidates.map((candidate) => {
+    const date = candidate.item.date ?? candidate.item.issue_date ?? candidate.item.filing_date;
+    return `[${candidate.index}] ${candidate.item.title} — ${candidate.provider}${date ? ` (${date})` : ""}`;
+  });
+  return [header, ...candidates].join("\n");
+}
+
 function buildProgram(state: ProgramState, integrations: CliRuntimeAdapters): Command {
   const program = new Command();
   program
@@ -266,7 +284,7 @@ function buildProgram(state: ProgramState, integrations: CliRuntimeAdapters): Co
     .description(
       "Integrity toolkit for Paperflow research workspaces (Assay archetype: paperflow). " +
         "Structure lifecycle belongs to the assay CLI; this tool guards intake quarantine, " +
-        "the claims ledger, and path roles.",
+        "the claims ledger, mounted search history, and path roles.",
     )
     .version("0.1.0");
 
@@ -577,6 +595,87 @@ function buildProgram(state: ProgramState, integrations: CliRuntimeAdapters): Co
         console.log(`  sources: ${record.sources.join(", ") || "-"}`);
         console.log(`  artifacts: ${record.artifacts.join(", ") || "-"}`);
       }
+    });
+
+  const search = program
+    .command("search")
+    .description("Read Paper Search durable runs mounted through the search_runs role");
+
+  search
+    .command("history")
+    .description("List compact mounted search/lookup run headers")
+    .option("--limit <n>", "maximum headers (1-200)", "20")
+    .option("--json", "output machine-readable JSON")
+    .option("--root <dir>", "workspace root")
+    .action(async (options: RootOption & { limit: string; json?: boolean }) => {
+      if (!/^[1-9][0-9]*$/u.test(options.limit)) throw new PaperflowError("SEARCH_RUN_INVALID", "--limit must be an integer from 1 to 200");
+      const root = await workspaceRoot(options);
+      const runs = await listMountedPaperSearchRuns(root, Number(options.limit));
+      if (options.json) {
+        console.log(JSON.stringify({ count: runs.length, runs }, null, 2));
+        return;
+      }
+      if (runs.length === 0) console.log("no mounted Paper Search runs");
+      for (const run of runs) console.log(`${run.run_id} [${run.status}] ${run.tool}${run.query ? ` — ${run.query}` : ""}${run.candidate_count === undefined ? "" : ` (${run.candidate_count})`}`);
+    });
+
+  search
+    .command("show")
+    .description("Read one validated mounted Paper Search durable run")
+    .argument("<run-id>", "portable Paper Search run id")
+    .option("--json", "output machine-readable JSON")
+    .option("--root <dir>", "workspace root")
+    .action(async (runId: string, options: RootOption & { json?: boolean }) => {
+      const run = await readMountedPaperSearchRun(await workspaceRoot(options), runId);
+      if (options.json) {
+        console.log(JSON.stringify({ run }, null, 2));
+        return;
+      }
+      const tool = isRecord(run.request) && typeof run.request.tool === "string" ? run.request.tool : run.kind;
+      console.log(`${run.runId} [${run.status}] ${tool}`);
+      console.log(`started: ${run.startedAt}; updated: ${run.updatedAt}`);
+    });
+
+  search
+    .command("candidates")
+    .description("Flatten candidates from one completed mounted search run")
+    .argument("<run-id>", "portable Paper Search run id")
+    .option("--json", "output machine-readable JSON")
+    .option("--root <dir>", "workspace root")
+    .action(async (runId: string, options: RootOption & { json?: boolean }) => {
+      const inspection = inspectPaperSearchRun(await readMountedPaperSearchRun(await workspaceRoot(options), runId));
+      console.log(options.json ? JSON.stringify(inspection, null, 2) : renderSearchInspection(inspection));
+    });
+
+  search
+    .command("backfill")
+    .description("Legacy one-time adoption of an exported durable Paper Search run")
+    .option("--run <run-id>", "legacy lookup through 'paper-search runs show'")
+    .option("--input <json-file-or->", "run-show envelope or exported durable run ('-' for stdin)")
+    .option("--paper-search <entrypoint>", "explicit Paper Search executable or JavaScript entrypoint")
+    .option("--dry-run", "validate the mounted destination without writing")
+    .option("--json", "output machine-readable JSON")
+    .option("--root <dir>", "workspace root")
+    .action(async (options: RootOption & { run?: string; input?: string; paperSearch?: string; dryRun?: boolean; json?: boolean }) => {
+      const root = await workspaceRoot(options);
+      const value = await loadPaperSearchValue({
+        ...(options.run === undefined ? {} : { runId: options.run }),
+        ...(options.input === undefined ? {} : { input: options.input }),
+        ...(options.paperSearch === undefined ? {} : { paperSearch: options.paperSearch }),
+      });
+      const result = await backfillPaperSearchRun(root, value, options.dryRun ? { dryRun: true } : {});
+      if (options.json) {
+        console.log(JSON.stringify({
+          run_id: result.run.runId,
+          path: result.path,
+          changed: result.changed,
+          idempotent: result.idempotent,
+          dry_run: result.dry_run,
+        }, null, 2));
+        return;
+      }
+      const state = result.dry_run ? (result.idempotent ? "dry-run: already mounted" : "dry-run: would backfill") : (result.changed ? "backfilled" : "already mounted");
+      console.log(`${state} ${result.run.runId} -> ${result.path}`);
     });
 
   const paths = program.command("paths").description("Resolve semantic path roles from paperflow.yaml");

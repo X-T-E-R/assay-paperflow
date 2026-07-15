@@ -12,15 +12,18 @@ Paperflow 把一个 [Assay](https://github.com/X-T-E-R/assay) 工作区变成 AI
 ## 搜索边界
 
 Paperflow 是项目目录与语义路径层，不是搜索引擎，也不内置来源目录库。Paper
-Search CLI X 可以负责检索、标识符解析、引用扩展、透明评估、来源 provenance
-与私有搜索历史。可选的 Paperflow 侧适配器可以通过 canonical CLI/MCP JSON
-调用 Paper Search，读取 `ResultEnvelope`，解析项目路径，再把用户或工作流
-选中的记录交给书目/目录 skill。
+Search CLI X 负责检索、标识符解析、引用扩展、透明评估、来源 provenance 与
+私有搜索历史。新 Paperflow 工作区自带根级 `paper-search.toml`；其中的
+Paperflow context 把 Paper Search 的 run root 对齐到项目拥有的
+`search_runs` 角色。从工作区任意子目录直接运行 Paper Search，完整 durable
+run 都只写一次，无需目标参数，也无需逐次导入。
 
-Paper Search 不读取 `paperflow.yaml`、不直接写项目路径；适配器也不把所有
-全局搜索历史复制进项目，更不会把未选择的结果自动算作项目来源。原始 run
-export 只用于审计或人工传递，不作为长期导入协议。双向数据都经过这个适配
-边界，因此两边可以独立升级。
+Paper Search 只读取自己的 TOML，不读取 `paperflow.yaml`。Paperflow 通过
+`paperflow search history`、`show` 与 `candidates` 直接读取同一批 mounted
+run。Mounted run 是恢复权威，但检索命中仍是待审阅候选，不会自动进入
+`source_ledger`、`bibliography` 或 Zotero。Paperflow 与 Zotero 互补；未来可
+在 accept/keep 阶段把选中身份同步到配置好的 collection。
+`paperflow search backfill` 只用于一次性接收旧导出 run。
 
 ## 三条不变量
 
@@ -37,7 +40,7 @@ Paperflow 只守三个承诺：
 前置：Node.js >= 18、pnpm、一个已构建的 [assay](https://github.com/X-T-E-R/assay) 克隆。
 
 ```bash
-git clone <this-repo> assay-paperflow
+git clone https://github.com/X-T-E-R/assay-paperflow.git
 cd assay-paperflow
 node scripts/install.mjs --dry-run
 node scripts/install.mjs        # 构建后安装受管目标
@@ -69,6 +72,24 @@ paperflow paths resolve bibliography
 paperflow status
 ```
 
+在项目 context 中检索并直接查看 mounted history：
+
+```bash
+# 从当前目录或任意项目子目录都会发现根级 paper-search.toml。
+paper-search academic "retrieval augmented generation evaluation"
+paperflow search history
+paperflow search show <run-id> --json
+paperflow search candidates <run-id>
+
+# 仅限旧数据：一次性接收旧导出的 durable run。
+paperflow search backfill --input exported-run.json --dry-run
+```
+
+Backfill 的 `--run` 按 `--paper-search`、`PAPER_SEARCH_CLI`、绝对
+`PAPER_SEARCH_HOME`、默认用户安装、`PATH` 的顺序解析入口。JavaScript
+入口由当前 Node 执行，批处理 wrapper 绝不会经 shell 执行。同一个 durable
+run 重复接收是幂等 no-op。
+
 ## 工作区布局
 
 `paperflow init` 会先在目标目录同级的暂存目录中调用 Assay，创建 Assay 基座（`.assay/`、`systems/`、`knowledge/`、`iterations/`），再加入并验证可移植的 `ai4s.yaml`，最后一次性发布到明确指定且不存在的目标目录。它同时预留持久的 `runtime` 与 `validator_receipts` 角色；机器本地锁和 active-run 指针只位于已忽略的 `.paperflow/local/`，只读命令不会创建该目录。
@@ -77,6 +98,7 @@ paperflow status
 | --- | --- |
 | `inbox/` | 未验证输入；AI 包检疫在 `inbox/ai-packages/`。 |
 | `sources/` | 文献与外部证据；默认书目所在地。 |
+| `sources/search/runs/` | 项目 context 中的完整 Paper Search durable runs。 |
 | `evidence/` | Claims 账本与验证笔记。 |
 | `notes/` | 工作笔记；持久结论晋升到 `knowledge/`。 |
 | `data/raw/`、`data/processed/` | 原始保持原始；派生工作走脚本。 |
@@ -86,7 +108,7 @@ paperflow status
 
 ## 路径角色
 
-工作区根目录的 `paperflow.yaml` 把稳定的角色名映射到相对路径（`bibliography`、`literature`、`source_ledger`、`claims_ledger`、`plan_snapshot`、`narrative_arc`、`manuscript`、`figures`……）。skill 通过角色解析位置（`paperflow paths resolve <role>`）而不是硬编码，也可以登记自己的角色。挪一个文件夹，改一行配置，所有 skill 照常工作。
+工作区根目录的 `paperflow.yaml` 把稳定的角色名映射到相对路径（`bibliography`、`literature`、`source_ledger`、`search_runs`、`claims_ledger`、`plan_snapshot`、`narrative_arc`、`manuscript`、`figures`……）。skill 通过角色解析位置（`paperflow paths resolve <role>`）而不是硬编码，也可以登记自己的角色。`paper-search.toml` 独立地把 Paper Search 的 `runs.root` 指向同一位置；移动时必须同时更新两处声明。
 
 ## Paperflow 刻意不做的事
 
@@ -114,6 +136,10 @@ paperflow claim update <id> [--text <text>] [--note <note>] [--meta key=value...
 paperflow claim verify <id> [--status unverified|verified|rejected] [--note <note>]
 paperflow claim list [--status <status>] [--json] [--format table]
 paperflow claim trace <路径片段或ID>
+paperflow search history [--limit <1-200>] [--json]
+paperflow search show <run-id> [--json]
+paperflow search candidates <run-id> [--json]
+paperflow search backfill (--run <id> | --input <run-json或->) [--paper-search <入口>] [--dry-run] [--json]
 paperflow paths list | resolve <role>
 paperflow status [--json]
 ```

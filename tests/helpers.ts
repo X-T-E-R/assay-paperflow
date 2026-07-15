@@ -111,6 +111,7 @@ export async function createWorkspace(): Promise<string> {
       "  bibliography: sources/references.bib",
       "  literature: sources/literature",
       "  source_ledger: sources/literature/source-ledger.jsonl",
+      "  search_runs: sources/search/runs",
       "  evidence: evidence",
       "  claims_ledger: evidence/claims.jsonl",
       "  claims_view: evidence/claims.md",
@@ -127,6 +128,11 @@ export async function createWorkspace(): Promise<string> {
   );
   await mkdir(path.join(root, "inbox", "ai-packages"), { recursive: true });
   await mkdir(path.join(root, "evidence"), { recursive: true });
+  await writeFile(
+    path.join(root, "paper-search.toml"),
+    'schemaVersion = 1\n[context]\nid = "test"\nkind = "paperflow"\n[runs]\nroot = "sources/search/runs"\nrecordByDefault = true\n',
+    "utf8",
+  );
   return root;
 }
 

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { freshInit, LOCAL_STATE_IGNORE } from "../src/bootstrap.js";
+import { freshInit, LOCAL_STATE_IGNORE, paperSearchContextId } from "../src/bootstrap.js";
 import { loadRuntimeConfig } from "../src/runtime/config.js";
 import { standaloneHostSnapshot } from "../src/runtime/discovery.js";
 import { doctorExitCode, runDoctor } from "../src/runtime/doctor.js";
@@ -43,6 +43,14 @@ async function fixture(): Promise<{ root: string; home: string; destination: str
 }
 
 describe("fresh init", () => {
+  it("derives deterministic portable Paper Search context ids from arbitrary project names", () => {
+    const first = paperSearchContextId("论文方向 / 2026");
+    expect(first).toBe(paperSearchContextId("论文方向 / 2026"));
+    expect(first).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u);
+    expect(first).not.toBe("global");
+    expect(first).not.toBe(paperSearchContextId("论文方向 / 2027"));
+  });
+
   it("uses real Assay in a staging sibling and publishes portable runtime config", async () => {
     const value = await fixture();
     const preview = await freshInit({ destination: value.destination, name: "Fresh Project", packRoot, assayCli, dryRun: true, assayEnv: value.env, skillRoots: [{ path: value.skillRoot, source: "fixture-installed" }] });
@@ -58,6 +66,13 @@ describe("fresh init", () => {
     const config = await loadConfig(value.destination);
     expect(config.roles.runtime).toBe("evidence/runtime");
     expect(config.roles.validator_receipts).toBe("evidence/audit/receipts");
+    expect(config.roles.search_runs).toBe("sources/search/runs");
+    expect((await lstat(path.join(value.destination, "sources", "search", "runs"))).isDirectory()).toBe(true);
+    const searchConfig = await readFile(path.join(value.destination, "paper-search.toml"), "utf8");
+    expect(searchConfig).toContain(`id = "${paperSearchContextId("Fresh Project")}"`);
+    expect(searchConfig).toContain('kind = "paperflow"');
+    expect(searchConfig).toContain('root = "sources/search/runs"');
+    expect(searchConfig).toContain("recordByDefault = true");
     const pack = await loadExactWorkflowPack(packRoot);
     const runtime = await loadRuntimeConfig(value.destination, pack.providerPlan);
     expect(runtime.pack).toEqual({ id: "ai4s-workflow", version: "1.0.0" });

@@ -1,6 +1,6 @@
 ---
 name: paperflow
-description: "Initialize, diagnose, and safeguard current-schema AI4S research workspaces built on the Assay paperflow archetype. Use for fresh Paperflow workspaces, runtime/provider health, AI-package quarantine, claims, evidence tracing, and semantic path roles. Assay remains the owner of .assay and workspace updates."
+description: "Initialize, diagnose, and safeguard current-schema AI4S research workspaces built on the Assay paperflow archetype. Use for fresh Paperflow workspaces, mounted Paper Search history, runtime/provider health, AI-package quarantine, claims, evidence tracing, and semantic path roles. Assay remains the owner of .assay and workspace updates."
 metadata:
   short-description: Paper-direction research workspace guards
 ---
@@ -16,16 +16,18 @@ Paperflow is the AI4S runtime entry point for an Assay-managed research workspac
 | `.assay/`, workspace structure, check, update, ADR, iteration, knowledge | `assay` CLI (assay-builder skill) |
 | Fresh atomic init wrapper, runtime, provider/evidence doctor, claims and intake | `paperflow` CLI (this skill) |
 | Writing, figures, bibliography, statistics | Other skills, via path roles |
-| Literature/patent discovery, identifier lookup, citation traversal, and search history | Paper Search or another external search engine, through an adapter |
+| Literature/patent discovery, identifier lookup, citation traversal, and durable search runs | Paper Search; Paperflow reads the mounted `search_runs` role |
 
 When a task is about workspace lifecycle, use the assay-builder skill. When it is about producing content (prose, figures, analyses), use the relevant domain skill and resolve locations through path roles.
 
-For Paper Search integration, keep the path adapter on the Paperflow side.
-Invoke canonical CLI/MCP JSON, retain the returned run id/provider provenance,
-resolve the relevant roles, and hand only selected records to a separate
-bibliography/catalog skill. Paperflow core does not provide that catalog. Do not
-make Paper Search read `paperflow.yaml`, and do not copy every global search run
-into the project.
+Fresh workspaces declare a Paper Search `paperflow` context in
+`paper-search.toml`; its `runs.root` matches the `search_runs` role. Run Paper
+Search normally from any nested workspace directory, then use `paperflow search
+history`, `show`, or `candidates` to read the same durable run directly. Do not
+copy runs per search or use `backfill` as a daily workflow. Mounted candidates
+remain unreviewed: do not copy them into `source_ledger`, write `bibliography`,
+sync Zotero, or treat them as verified evidence automatically. Paperflow and
+Zotero are complementary; accept-time collection integration is future work.
 
 ## Invoke the CLI
 
@@ -57,7 +59,7 @@ These are guards, not a workflow. Apply whichever one the current action touches
 1. **Raw inputs stay raw.** Never edit `data/raw/` in place; derived work goes to `data/processed/` with the deriving script in `code/`.
 2. **AI output is quarantined until verified.** Any AI-generated package (zip or directory) enters through `paperflow intake <source> --label <label>`. Never unpack AI output directly into `sources/`, `data/`, `code/`, `figures/`, or `manuscript/`. After intake, fill `claims_to_verify.md` in the quarantine directory, verify claims, and only then move accepted material to formal locations. Review files flagged `review-binary` or `executable: true` in `MANIFEST.json` before use. Boundary: artifacts produced by gate-governed skills inside the workspace's own workflow write directly to their path roles and skip quarantine; `intake` is for external AI packages arriving from outside that workflow.
 3. **Claims trace to evidence.** When a statement matters enough to reach the manuscript, record it: `paperflow claim add "<text>" --source <ref> --artifact <ref>`. Verification requires at least one link — the CLI enforces this. Use `paperflow claim trace <ref>` to answer "what supports this figure/statement".
-4. **Resolve paths through roles.** Read locations from `paperflow.yaml` (`paperflow paths resolve <role>`) instead of hard-coding. Known roles include `bibliography`, `literature`, `source_ledger`, `claims_ledger`, `claims_view`, `manuscript`, `figures`, `data_raw`, `sources`, `ai_packages`, plus lifecycle-artifact roles `idea_brief`, `experiment_plan`, `design_review`, `plan_snapshot`, `plan_amendments`, `narrative_arc`, `audit`, and `review`. `claims_view` is a generated human-readable projection; the ledger remains authoritative. Skills may add their own roles by editing `paperflow.yaml`.
+4. **Resolve paths through roles.** Read locations from `paperflow.yaml` (`paperflow paths resolve <role>`) instead of hard-coding. Known roles include `bibliography`, `literature`, `source_ledger`, `search_runs`, `claims_ledger`, `claims_view`, `manuscript`, `figures`, `data_raw`, `sources`, `ai_packages`, plus lifecycle-artifact roles `idea_brief`, `experiment_plan`, `design_review`, `plan_snapshot`, `plan_amendments`, `narrative_arc`, `audit`, and `review`. `claims_view` is a generated human-readable projection; the ledger remains authoritative. `paper-search.toml` must keep `runs.root` aligned with `search_runs`.
 
 ## Commands
 
@@ -75,6 +77,10 @@ paperflow claim update <id> [--text <text>] [--note <note>] [--meta key=value...
 paperflow claim verify <id> [--status unverified|verified|rejected] [--note <note>]
 paperflow claim list [--status unverified|verified|rejected] [--json] [--format table]
 paperflow claim trace <path-fragment-or-claim-id>
+paperflow search history [--limit <1-200>] [--json]
+paperflow search show <run-id> [--json]
+paperflow search candidates <run-id> [--json]
+paperflow search backfill (--run <id> | --input <run-json-or->) [--paper-search <entrypoint>] [--dry-run] [--json]
 paperflow paths list | paths resolve <role>
 paperflow status [--json]                              # quarantined packages + claims counts
 ```

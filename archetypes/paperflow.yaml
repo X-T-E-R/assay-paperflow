@@ -15,6 +15,7 @@ dirs:
   - inbox/ai-packages
   - inbox/triage
   - sources
+  - sources/search/runs
   - evidence
   - evidence/audit
   - evidence/audit/receipts
@@ -42,6 +43,9 @@ templates:
   - path: "paperflow.yaml"
     templateId: "paperflow.config"
     file: "paperflow/paperflow-config.yaml"
+  - path: "paper-search.toml"
+    templateId: "paperflow.paper_search.config"
+    file: "paperflow/paper-search-config.toml"
   - path: "inbox/README.md"
     templateId: "paperflow.inbox.readme"
     file: "paperflow/inbox-readme.md"

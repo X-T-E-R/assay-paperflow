@@ -12,17 +12,21 @@ Assay remains the owner of `.assay/` and workspace lifecycle. Paperflow calls th
 ## Search boundary
 
 Paperflow is the project-directory and semantic-path layer; it is not a search
-engine or a built-in source catalog. Paper Search CLI X may supply discovery,
+engine or a built-in source catalog. Paper Search CLI X supplies discovery,
 identifier lookup, citation traversal, assessment, provider provenance, and
-private search history. An optional Paperflow-side adapter can invoke Paper
-Search through canonical CLI/MCP JSON, consume its `ResultEnvelope`, resolve
-project paths, and hand selected records to a bibliography/catalog skill.
+private search history. Fresh Paperflow workspaces include a root
+`paper-search.toml` context whose run root matches the project-owned
+`search_runs` role. A direct Paper Search command launched anywhere below the
+workspace writes its full durable run there once; no destination flag or
+per-search import is required.
 
-Paper Search does not read `paperflow.yaml` or write project paths. The adapter
-does not copy every global search run into the workspace or make unselected
-results project sources. A raw run export is an audit transport rather than the
-long-term import schema. This bidirectional adapter boundary lets either system
-change independently.
+Paper Search reads only its TOML context, never `paperflow.yaml`. Paperflow reads
+the same run files through `paperflow search history`, `show`, and `candidates`.
+The mounted run is recovery authority, not verified evidence: ordinary hits do
+not enter `source_ledger`, `bibliography`, or Zotero automatically. Paperflow and
+Zotero remain complementary; a future accept/keep action may sync chosen
+identities to a configured collection. `paperflow search backfill` exists only
+for one-time adoption of old exported runs.
 
 ## The three invariants
 
@@ -39,7 +43,7 @@ Research artifacts and project-owned configuration are not globally hash-invento
 Prerequisites: Node.js >= 18, pnpm, and a built [assay](https://github.com/X-T-E-R/assay) clone (`assay` CLI reachable or invoked via its skill launcher).
 
 ```bash
-git clone <this-repo> assay-paperflow
+git clone https://github.com/X-T-E-R/assay-paperflow.git
 cd assay-paperflow
 node scripts/install.mjs --dry-run
 node scripts/install.mjs        # builds, then installs managed targets
@@ -71,6 +75,25 @@ paperflow paths resolve bibliography
 paperflow status
 ```
 
+Search in the project context and inspect the mounted history:
+
+```bash
+# paper-search.toml is discovered from this or any nested workspace directory.
+paper-search academic "retrieval augmented generation evaluation"
+paperflow search history
+paperflow search show <run-id> --json
+paperflow search candidates <run-id>
+
+# Legacy only: adopt an old exported durable run once.
+paperflow search backfill --input exported-run.json --dry-run
+```
+
+Backfill also supports `--run` and resolves Paper Search from
+`--paper-search`, `PAPER_SEARCH_CLI`, an absolute `PAPER_SEARCH_HOME`, the
+default user install, then `PATH`. JavaScript entrypoints run through the
+current Node executable; batch wrappers are never shell-executed. Re-adopting
+the same durable run is an idempotent no-op.
+
 ## Workspace layout
 
 `paperflow init` asks Assay to create the Assay base (`.assay/`, `systems/`, `knowledge/`, `iterations/`) in a staging sibling, adds portable `ai4s.yaml`, validates it, and publishes the requested absent destination once. It also reserves durable `runtime` and `validator_receipts` roles. Machine-local locks and active-run pointers stay under ignored `.paperflow/local/` and are never written by read-only commands.
@@ -81,6 +104,7 @@ The workspace also contains:
 | --- | --- |
 | `inbox/` | Unverified input; AI packages quarantined under `inbox/ai-packages/`. |
 | `sources/` | Literature and external evidence; default bibliography home. |
+| `sources/search/runs/` | Full project-context Paper Search durable runs. |
 | `evidence/` | Claims ledger and verification notes. |
 | `notes/` | Working notes; durable findings promote to `knowledge/`. |
 | `data/raw/`, `data/processed/` | Raw stays raw; derived work is scripted. |
@@ -90,7 +114,7 @@ The workspace also contains:
 
 ## Path roles
 
-`paperflow.yaml` at the workspace root maps stable role names to workspace-relative paths (`bibliography`, `literature`, `source_ledger`, `claims_ledger`, `plan_snapshot`, `narrative_arc`, `manuscript`, `figures`, ...). Skills resolve locations through roles (`paperflow paths resolve <role>`) instead of hard-coding paths, and may add their own roles. Move a folder, update one line, and every skill still finds it.
+`paperflow.yaml` at the workspace root maps stable role names to workspace-relative paths (`bibliography`, `literature`, `source_ledger`, `search_runs`, `claims_ledger`, `plan_snapshot`, `narrative_arc`, `manuscript`, `figures`, ...). Skills resolve locations through roles (`paperflow paths resolve <role>`) instead of hard-coding paths, and may add their own roles. `paper-search.toml` independently points Paper Search's `runs.root` at the same location. Move it only by updating both declarations.
 
 ## What Paperflow deliberately does not do
 
@@ -118,6 +142,10 @@ paperflow claim update <id> [--text <text>] [--note <note>] [--meta key=value...
 paperflow claim verify <id> [--status unverified|verified|rejected] [--note <note>]
 paperflow claim list [--status <status>] [--json] [--format table]
 paperflow claim trace <path-fragment-or-id>
+paperflow search history [--limit <1-200>] [--json]
+paperflow search show <run-id> [--json]
+paperflow search candidates <run-id> [--json]
+paperflow search backfill (--run <id> | --input <run-json-or->) [--paper-search <entrypoint>] [--dry-run] [--json]
 paperflow paths list | resolve <role>
 paperflow status [--json]
 ```

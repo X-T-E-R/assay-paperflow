@@ -2,6 +2,15 @@
   "name": "paperflow",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/X-T-E-R/assay-paperflow.git"
+  },
+  "homepage": "https://github.com/X-T-E-R/assay-paperflow#readme",
+  "bugs": {
+    "url": "https://github.com/X-T-E-R/assay-paperflow/issues"
+  },
   "type": "module",
   "packageManager": "pnpm@11.3.0",
   "description": "Paperflow: a paper-direction research archetype and integrity toolkit for Assay workspaces.",

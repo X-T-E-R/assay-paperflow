@@ -1,0 +1,14 @@
+# Paper Search context for {{project}}.
+# Paper Search discovers this file from any nested working directory. Relative
+# storage roots are resolved from this workspace root.
+schemaVersion = 1
+
+[context]
+# `paperflow init` specializes this template marker to a stable project-derived
+# portable id before Assay writes and tracks the workspace file.
+id = "paperflow-context-template"
+kind = "paperflow"
+
+[runs]
+root = "sources/search/runs"
+recordByDefault = true
