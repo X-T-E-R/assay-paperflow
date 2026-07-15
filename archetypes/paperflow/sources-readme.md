@@ -22,3 +22,15 @@ ledger is workflow evidence, not prose to paste into a manuscript.
 there once. Paperflow reads those mounted runs directly; no per-search import is
 needed. Search hits remain unreviewed candidates and do not modify the
 bibliography or become verified evidence automatically.
+
+The same root config routes selected Paper Search resources and material files:
+
+- `paper_search_workspace` stores the selected-item catalog, material metadata,
+  and integration receipts.
+- `paper_artifacts` stores downloaded PDFs and other original artifacts.
+- `paper_extractions` stores extracted Markdown, JSON, and provider assets.
+- `paper_exports` stores explicit portable exports.
+
+A successful download selects the resource by default. Set
+`material.downloadDisposition = "materialized"` in `paper-search.toml` when a
+workspace should keep downloads standalone until an explicit selection.

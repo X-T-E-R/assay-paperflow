@@ -24,10 +24,13 @@ Fresh workspaces declare a Paper Search `paperflow` context in
 `paper-search.toml`; its `runs.root` matches the `search_runs` role. Run Paper
 Search normally from any nested workspace directory, then use `paperflow search
 history`, `show`, or `candidates` to read the same durable run directly. Do not
-copy runs per search or use `backfill` as a daily workflow. Mounted candidates
-remain unreviewed: do not copy them into `source_ledger`, write `bibliography`,
-sync Zotero, or treat them as verified evidence automatically. Paperflow and
-Zotero are complementary; accept-time collection integration is future work.
+copy runs per search. Mounted candidates remain unreviewed: do not copy them
+into `source_ledger`, write `bibliography`, sync Zotero, or treat them as
+verified evidence automatically. A successful material download is selected by
+default and is stored through the generated Paper Search roles; selected
+resources may project to Zotero only when the user-level connection and
+effective workspace binding durably request it. Selection and Zotero projection
+still do not make a resource verified evidence.
 
 ## Invoke the CLI
 
@@ -59,7 +62,7 @@ These are guards, not a workflow. Apply whichever one the current action touches
 1. **Raw inputs stay raw.** Never edit `data/raw/` in place; derived work goes to `data/processed/` with the deriving script in `code/`.
 2. **AI output is quarantined until verified.** Any AI-generated package (zip or directory) enters through `paperflow intake <source> --label <label>`. Never unpack AI output directly into `sources/`, `data/`, `code/`, `figures/`, or `manuscript/`. After intake, fill `claims_to_verify.md` in the quarantine directory, verify claims, and only then move accepted material to formal locations. Review files flagged `review-binary` or `executable: true` in `MANIFEST.json` before use. Boundary: artifacts produced by gate-governed skills inside the workspace's own workflow write directly to their path roles and skip quarantine; `intake` is for external AI packages arriving from outside that workflow.
 3. **Claims trace to evidence.** When a statement matters enough to reach the manuscript, record it: `paperflow claim add "<text>" --source <ref> --artifact <ref>`. Verification requires at least one link — the CLI enforces this. Use `paperflow claim trace <ref>` to answer "what supports this figure/statement".
-4. **Resolve paths through roles.** Read locations from `paperflow.yaml` (`paperflow paths resolve <role>`) instead of hard-coding. Known roles include `bibliography`, `literature`, `source_ledger`, `search_runs`, `claims_ledger`, `claims_view`, `manuscript`, `figures`, `data_raw`, `sources`, `ai_packages`, plus lifecycle-artifact roles `idea_brief`, `experiment_plan`, `design_review`, `plan_snapshot`, `plan_amendments`, `narrative_arc`, `audit`, and `review`. `claims_view` is a generated human-readable projection; the ledger remains authoritative. `paper-search.toml` must keep `runs.root` aligned with `search_runs`.
+4. **Resolve paths through roles.** Read locations from `paperflow.yaml` (`paperflow paths resolve <role>`) instead of hard-coding. Known roles include `bibliography`, `literature`, `source_ledger`, `search_runs`, `paper_search_workspace`, `paper_artifacts`, `paper_extractions`, `paper_exports`, `claims_ledger`, `claims_view`, `manuscript`, `figures`, `data_raw`, `sources`, `ai_packages`, plus lifecycle-artifact roles `idea_brief`, `experiment_plan`, `design_review`, `plan_snapshot`, `plan_amendments`, `narrative_arc`, `audit`, and `review`. `claims_view` is a generated human-readable projection; the ledger remains authoritative. `paper-search.toml` must keep every generated Paper Search root aligned with its matching role.
 
 ## Commands
 

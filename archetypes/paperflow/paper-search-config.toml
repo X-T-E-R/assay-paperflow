@@ -9,6 +9,23 @@ schemaVersion = 1
 id = "paperflow-context-template"
 kind = "paperflow"
 
+[workspace]
+root = "sources/search/workspace"
+defaultCollection = "selected"
+
+[storage]
+artifactRoot = "sources/literature/artifacts"
+extractionRoot = "sources/literature/extractions"
+exportRoot = "sources/search/exports"
+
+[material]
+downloadDisposition = "selected"
+
+[zoteroBinding]
+# Inherit the user-level Zotero selection policy. Use `off` to disable this
+# workspace or `bound` with exact collectionKeys and file modes below.
+mode = "inherit"
+
 [runs]
 root = "sources/search/runs"
 recordByDefault = true

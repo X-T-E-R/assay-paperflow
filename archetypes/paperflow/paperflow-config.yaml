@@ -11,6 +11,10 @@ roles:
   literature: sources/literature
   source_ledger: sources/literature/source-ledger.jsonl
   search_runs: sources/search/runs
+  paper_search_workspace: sources/search/workspace
+  paper_artifacts: sources/literature/artifacts
+  paper_extractions: sources/literature/extractions
+  paper_exports: sources/search/exports
   evidence: evidence
   claims_ledger: evidence/claims.jsonl
   claims_view: evidence/claims.md

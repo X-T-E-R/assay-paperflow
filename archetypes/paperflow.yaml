@@ -15,7 +15,12 @@ dirs:
   - inbox/ai-packages
   - inbox/triage
   - sources
+  - sources/literature
+  - sources/literature/artifacts
+  - sources/literature/extractions
+  - sources/search/exports
   - sources/search/runs
+  - sources/search/workspace
   - evidence
   - evidence/audit
   - evidence/audit/receipts

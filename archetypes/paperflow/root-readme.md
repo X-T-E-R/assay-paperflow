@@ -11,6 +11,9 @@ writing, figures, and bibliography tools plug in through the path roles in
 | `inbox/` | Unverified input. AI packages are quarantined under `inbox/ai-packages/`. |
 | `sources/` | Literature and external evidence. Bibliography home by default. |
 | `sources/search/runs/` | Project-context Paper Search durable runs, read directly by Paperflow. |
+| `sources/search/workspace/` | Selected Paper Search catalog, material metadata, and integration receipts. |
+| `sources/literature/artifacts/` | Downloaded PDFs and other original material files. |
+| `sources/literature/extractions/` | Extracted Markdown, JSON, and related assets. |
 | `evidence/` | Claims ledger and verification notes (`paperflow claim ...`). |
 | `notes/` | Working notes and synthesis. |
 | `data/` | `raw/` stays raw; derived work goes to `processed/`. |
