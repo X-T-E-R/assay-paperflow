@@ -16,8 +16,16 @@ Paperflow is the AI4S runtime entry point for an Assay-managed research workspac
 | `.assay/`, workspace structure, check, update, ADR, iteration, knowledge | `assay` CLI (assay-builder skill) |
 | Fresh atomic init wrapper, runtime, provider/evidence doctor, claims and intake | `paperflow` CLI (this skill) |
 | Writing, figures, bibliography, statistics | Other skills, via path roles |
+| Literature/patent discovery, identifier lookup, citation traversal, and search history | Paper Search or another external search engine, through an adapter |
 
 When a task is about workspace lifecycle, use the assay-builder skill. When it is about producing content (prose, figures, analyses), use the relevant domain skill and resolve locations through path roles.
+
+For Paper Search integration, keep the path adapter on the Paperflow side.
+Invoke canonical CLI/MCP JSON, retain the returned run id/provider provenance,
+resolve the relevant roles, and hand only selected records to a separate
+bibliography/catalog skill. Paperflow core does not provide that catalog. Do not
+make Paper Search read `paperflow.yaml`, and do not copy every global search run
+into the project.
 
 ## Invoke the CLI
 

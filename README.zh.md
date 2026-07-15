@@ -9,6 +9,19 @@ Paperflow 把一个 [Assay](https://github.com/X-T-E-R/assay) 工作区变成 AI
 
 其余一切刻意留给别人做。工作区生命周期（init、check、update、ADR、迭代、知识沉淀）属于 `assay` CLI；写作、图表、文献管理属于你搭配的其他 skill——它们通过路径角色找到自己的领地，而不是硬编码路径。
 
+## 搜索边界
+
+Paperflow 是项目目录与语义路径层，不是搜索引擎，也不内置来源目录库。Paper
+Search CLI X 可以负责检索、标识符解析、引用扩展、透明评估、来源 provenance
+与私有搜索历史。可选的 Paperflow 侧适配器可以通过 canonical CLI/MCP JSON
+调用 Paper Search，读取 `ResultEnvelope`，解析项目路径，再把用户或工作流
+选中的记录交给书目/目录 skill。
+
+Paper Search 不读取 `paperflow.yaml`、不直接写项目路径；适配器也不把所有
+全局搜索历史复制进项目，更不会把未选择的结果自动算作项目来源。原始 run
+export 只用于审计或人工传递，不作为长期导入协议。双向数据都经过这个适配
+边界，因此两边可以独立升级。
+
 ## 三条不变量
 
 Paperflow 只守三个承诺：
@@ -82,6 +95,8 @@ Paperflow 取代了一个会铺 74 个目录、哈希跟踪约 94 个模板文�
 - 不带手稿模板、writer 配置、书目同步——写作 skill 拥有 `manuscript/`，文献 skill 拥有 `.bib`。
 - 不做项目级模板字节校验——用户研究内容的修改不会被当成安装所有权信号。
 - 不强制顺序——不变量是守卫，不是流程。
+- 不内置搜索运行时或目录库——搜索引擎通过 JSON 接入，书目/目录 skill 通过
+  路径角色确定位置。
 
 ## 命令
 

@@ -9,6 +9,21 @@ Paperflow turns an [Assay](https://github.com/X-T-E-R/assay) workspace into an A
 
 Assay remains the owner of `.assay/` and workspace lifecycle. Paperflow calls the public Assay CLI for fresh initialization and owns only its portable runtime configuration and runtime records. Writing, figures, and bibliography tools continue to work through path roles instead of hard-coded paths.
 
+## Search boundary
+
+Paperflow is the project-directory and semantic-path layer; it is not a search
+engine or a built-in source catalog. Paper Search CLI X may supply discovery,
+identifier lookup, citation traversal, assessment, provider provenance, and
+private search history. An optional Paperflow-side adapter can invoke Paper
+Search through canonical CLI/MCP JSON, consume its `ResultEnvelope`, resolve
+project paths, and hand selected records to a bibliography/catalog skill.
+
+Paper Search does not read `paperflow.yaml` or write project paths. The adapter
+does not copy every global search run into the workspace or make unselected
+results project sources. A raw run export is an audit transport rather than the
+long-term import schema. This bidirectional adapter boundary lets either system
+change independently.
+
 ## The three invariants
 
 Paperflow exists to keep three promises, and only these:
@@ -84,6 +99,8 @@ Paperflow replaces an earlier system that scaffolded 74 directories, hash-tracke
 - No manuscript templates, writer configs, or bibliography sync — writing skills own `manuscript/`, bibliography skills own the `.bib`.
 - No project-wide byte-level template checks — user research edits are not installer ownership signals.
 - No enforced ordering — the invariants are guards, not a workflow.
+- No built-in search runtime or catalog — discovery engines integrate through
+  JSON, while bibliography/catalog skills resolve locations through path roles.
 
 ## Commands
 
